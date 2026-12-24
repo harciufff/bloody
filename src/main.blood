@@ -253,7 +253,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
             app.pick_index = picker_move(app.pick_index, 1, app.results.len())
             return
         }
-        if key == "\x1b[A" || key == "\x10" {
+        if key == "\x1b[A" {
             app.pick_index = picker_move(app.pick_index, -1, app.results.len())
             return
         }
@@ -303,7 +303,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     // Buffer aperto: Normal / Insert / Visual.
     if key == "\x17" { app.ctrl_w = true; return }
-    if key == "\x10" || key == "/" { App.open_picker(mut app); return }
+    if key == "/" { App.open_picker(mut app); return }
     if key == ":" && app.editor.mode is .Normal {
         app.editor.overlay = .Cmdline
         app.cmdline = ""

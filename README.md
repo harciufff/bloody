@@ -22,7 +22,7 @@ blood build -o ./bloody
 
 Comandi: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:q`, `:q!`, `:qa`, `:bd`, `:bnext`, `:bprev`.
 Split: `Ctrl-W s` / `Ctrl-W v` / `Ctrl-W c` / `Ctrl-W o`.
-Fuzzy finder `Ctrl-P` (walk rispetta `.gitignore` + `pkg/fuzzy`).
+Fuzzy finder `/` (walk rispetta `.gitignore` + `pkg/fuzzy`).
 
 ## LSP
 

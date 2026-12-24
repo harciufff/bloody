@@ -28,7 +28,6 @@ pub struct Binding {
 pub fn bindings() -> Vec<Binding> {
     [
         Binding { keys: "q", cmd: .Quit, label: "esci", area: "dashboard" }
-        Binding { keys: "\x10", cmd: .Finder, label: "fuzzy finder", area: "dashboard" }
         Binding { keys: "/", cmd: .Finder, label: "fuzzy finder", area: "dashboard" }
         Binding { keys: "n", cmd: .NewFile, label: "nuovo file", area: "dashboard" }
         Binding { keys: ":", cmd: .Cmdline, label: "comandi", area: "dashboard" }
@@ -101,7 +100,7 @@ pub fn command_for_area(area: str, key: str) -> Command {
 
 test "keymap resolves declared keys" {
     assert command_for("q") == .Quit
-    assert command_for("\x10") == .Finder
+    assert command_for("/") == .Finder
     assert command_for("\r") == .Select
     assert command_for("Z") == .Nothing
     assert label_for(.Quit) == "esci"

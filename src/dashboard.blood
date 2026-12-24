@@ -141,7 +141,7 @@ priv fn pad_right(s: str, width: u64) -> str {
 }
 
 priv fn display_key(k: str) -> str {
-    if k == "\x10" { return "^P" }
+    if k == "/" { return "/" }
     if k == "\r" { return "Enter" }
     if k == "\x1b" { return "Esc" }
     k.clone()

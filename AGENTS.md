@@ -43,7 +43,7 @@ Must-have:
 - Multi-cursor: aggiungi sopra/sotto (Ctrl-N/Ctrl-X), edita su tutti i cursori, Esc pulisce.
 - Yank/paste con clipboard di sistema (vedi §5).
 - Split pane **interni all'editor** (§4): tree di layout, crea/chiudi/focus/resize.
-- Fuzzy finder Ctrl-P: `pkg/walk` + `pkg/fuzzy`, rispetta .gitignore. Solo lista + Enter.
+- Fuzzy finder `/` (slash, anche in Normal e dalla dashboard): `pkg/walk` + `pkg/fuzzy`, rispetta .gitignore. Solo lista + Enter.
 - Relative line numbers sempre attive.
 - Highlighting: fast path `pkg/syntax`; tree-sitter solo se lo spike (§7) trova le grammatiche.
 - LSP client minimale: initialize, didOpen/didChange, diagnostics (contatore in status line),
@@ -54,7 +54,7 @@ Must-have:
   Riga separata sopra la status line per cmdline `:…` e messaggi. Niente git branch (fuori scope).
 - Dashboard di avvio (nessun file aperto): wordmark BLOOD rosso/nero, MRU recenti
   (max 10, file di stato piccolo in XDG_STATE_HOME/blood/, niente session restore),
-  azioni rapide (nuovo file, Ctrl-P, quit), hint keymap essenziali.
+  azioni rapide (nuovo file, `/` fuzzy finder, quit), hint keymap essenziali.
 - Tema unico "Blood": rosso su nero, grigi per il resto. I tone di `pkg/syntax`
   si mappano su sfumature di rosso/grigio. Nessun tema arcobaleno, nessun theme picker.
 

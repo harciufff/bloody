@@ -21,7 +21,7 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `v` | Visual |
 | `Ctrl-V` | Visual-Block |
 | `Ctrl-N` `Ctrl-X` | aggiungi cursore sotto / sopra |
-| `Ctrl-P` o `/` | fuzzy finder (overlay) |
+| `/` | fuzzy finder (overlay) |
 | `:` | cmdline (overlay) |
 | `Ctrl-W s` `Ctrl-W v` `Ctrl-W c` `Ctrl-W o` | split orizzontale / verticale / chiudi / resta |
 | `Ctrl-W h j k l` | focus pane |
@@ -63,7 +63,7 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `j` `k` | scorri MRU |
 | `Enter` | apri il file selezionato |
 | `n` | nuovo file (Insert) |
-| `Ctrl-P` o `/` | fuzzy finder |
+| `/` | fuzzy finder |
 | `q` | esci |
 | `:e` | apri file |
 
@@ -72,6 +72,6 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | Tasto | Comando |
 |---|---|
 | caratteri | query fuzzy |
-| `↑/↓` o `Ctrl-P`/`Ctrl-N` | scorri risultati |
+| `↑/↓` o `Ctrl-N` | scorri risultati |
 | `Enter` | apri selezionato |
 | `Esc` | chiudi |
