@@ -1,0 +1,179 @@
+namespace bloody
+
+priv fn feed(mut e: Editor, keys: str) {
+    for c in keys.chars() {
+        let s = std.text.from_scalar(c)
+        Editor.handle(mut e, s)
+    }
+}
+
+test "core editor normal motions hjkl wbe GG 0 dollar" {
+    let e = Editor.from_text(.None, "hello world\nsecond")
+    Editor.handle(mut e, "l")
+    assert e.buffer.cursors[0].col == 1
+    Editor.handle(mut e, "h")
+    assert e.buffer.cursors[0].col == 0
+    Editor.handle(mut e, "j")
+    assert e.buffer.cursors[0].row == 1
+    Editor.handle(mut e, "k")
+    assert e.buffer.cursors[0].row == 0
+    Editor.handle(mut e, "w")
+    assert e.buffer.cursors[0].col == 6
+    Editor.handle(mut e, "b")
+    assert e.buffer.cursors[0].col == 0
+    Editor.handle(mut e, "e")
+    assert e.buffer.cursors[0].col == 4
+    Editor.handle(mut e, "$")
+    assert e.buffer.cursors[0].col == 11
+    Editor.handle(mut e, "0")
+    assert e.buffer.cursors[0].col == 0
+    Editor.handle(mut e, "G")
+    assert e.buffer.cursors[0].row == 1
+    Editor.handle(mut e, "g")
+    Editor.handle(mut e, "g")
+    assert e.buffer.cursors[0].row == 0
+}
+
+test "core editor insert variants i a A I" {
+    let e = Editor.from_text(.None, "abc")
+    Editor.handle(mut e, "i")
+    assert e.mode == .Insert
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert e.mode == .Normal
+    assert Buffer.text(e.buffer) == "Xabc"
+
+    let e2 = Editor.from_text(.None, "abc")
+    Editor.handle(mut e2, "a")
+    feed(mut e2, "X")
+    Editor.handle(mut e2, "\x1b")
+    assert Buffer.text(e2.buffer) == "aXbc"
+
+    let e3 = Editor.from_text(.None, "abc")
+    Editor.handle(mut e3, "A")
+    feed(mut e3, "X")
+    Editor.handle(mut e3, "\x1b")
+    assert Buffer.text(e3.buffer) == "abcX"
+
+    let e4 = Editor.from_text(.None, "abc")
+    Editor.handle(mut e4, "l")
+    Editor.handle(mut e4, "I")
+    feed(mut e4, "X")
+    Editor.handle(mut e4, "\x1b")
+    assert Buffer.text(e4.buffer) == "Xabc"
+}
+
+test "core editor insert variants o O newline backspace" {
+    let e = Editor.from_text(.None, "abc")
+    Editor.handle(mut e, "o")
+    assert e.mode == .Insert
+    feed(mut e, "new")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "abc\nnew"
+
+    let e2 = Editor.from_text(.None, "abc")
+    Editor.handle(mut e2, "O")
+    feed(mut e2, "top")
+    Editor.handle(mut e2, "\r")
+    feed(mut e2, "x")
+    Editor.handle(mut e2, "\x7f")
+    Editor.handle(mut e2, "\x1b")
+    assert Buffer.text(e2.buffer) == "top\n\nabc"
+}
+
+test "core editor x dd yy cc" {
+    let e = Editor.from_text(.None, "abc\ndef")
+    Editor.handle(mut e, "x")
+    assert Buffer.text(e.buffer) == "bc\ndef"
+    Editor.handle(mut e, "d")
+    Editor.handle(mut e, "d")
+    assert Buffer.text(e.buffer) == "def"
+    assert e.buffer.register == "bc\n"
+    Editor.handle(mut e, "y")
+    Editor.handle(mut e, "y")
+    assert e.buffer.register == "def\n"
+    Editor.handle(mut e, "c")
+    Editor.handle(mut e, "c")
+    assert e.mode == .Insert
+    assert Buffer.text(e.buffer) == ""
+}
+
+test "core editor operators d y c with motions" {
+    let e = Editor.from_text(.None, "hello world")
+    Editor.handle(mut e, "d")
+    Editor.handle(mut e, "w")
+    assert Buffer.text(e.buffer) == "world"
+    let e2 = Editor.from_text(.None, "hello world")
+    Editor.handle(mut e2, "y")
+    Editor.handle(mut e2, "w")
+    assert Buffer.text(e2.buffer) == "hello world"
+    assert e2.buffer.register == "hello "
+    let e3 = Editor.from_text(.None, "hello world")
+    Editor.handle(mut e3, "c")
+    Editor.handle(mut e3, "w")
+    assert e3.mode == .Insert
+    assert Buffer.text(e3.buffer) == "world"
+}
+
+test "core editor paste p P" {
+    let e = Editor.from_text(.None, "one\ntwo")
+    Editor.handle(mut e, "y")
+    Editor.handle(mut e, "y")
+    Editor.handle(mut e, "p")
+    assert Buffer.text(e.buffer) == "one\none\ntwo"
+    Editor.handle(mut e, "P")
+    assert Buffer.text(e.buffer) == "one\none\none\ntwo"
+}
+
+test "core editor undo redo" {
+    let e = Editor.from_text(.None, "abc")
+    Editor.handle(mut e, "x")
+    assert Buffer.text(e.buffer) == "bc"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "bc"
+    Editor.handle(mut e, "i")
+    feed(mut e, "Z")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "Zbc"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "bc"
+}
+
+test "core editor multi cursor edit and esc clears" {
+    let e = Editor.from_text(.None, "aa\nbb\ncc")
+    Editor.handle(mut e, "\x0e")
+    assert Buffer.cursor_count(e.buffer) == 2
+    Editor.handle(mut e, "i")
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "Xaa\nXbb\ncc"
+    assert Buffer.cursor_count(e.buffer) == 1
+    Editor.handle(mut e, "\x0e")
+    assert Buffer.cursor_count(e.buffer) == 2
+    Editor.handle(mut e, "x")
+    assert Buffer.text(e.buffer) == "Xa\nXb\ncc"
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.cursor_count(e.buffer) == 1
+    let e2 = Editor.from_text(.None, "aa\nbb")
+    Editor.handle(mut e2, "j")
+    Editor.handle(mut e2, "\x18")
+    assert Buffer.cursor_count(e2.buffer) == 2
+    Editor.handle(mut e2, "i")
+    feed(mut e2, "Q")
+    Editor.handle(mut e2, "\x1b")
+    assert Buffer.text(e2.buffer) == "Qaa\nQbb"
+}
+
+test "core editor visual mode transitions" {
+    let e = Editor.from_text(.None, "abc\ndef")
+    Editor.handle(mut e, "v")
+    assert e.mode == .Visual
+    Editor.handle(mut e, "\x16")
+    assert e.mode == .VisualBlock
+    Editor.handle(mut e, "\x16")
+    assert e.mode == .Visual
+    Editor.handle(mut e, "\x1b")
+    assert e.mode == .Normal
+}

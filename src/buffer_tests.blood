@@ -1,0 +1,154 @@
+namespace bloody
+
+test "core buffer roundtrip text and cursor count" {
+    let b = Buffer.from_text(.Some("a.txt"), "uno\ndue\ntre")
+    assert Buffer.text(b) == "uno\ndue\ntre"
+    assert Buffer.cursor_count(b) == 1
+    assert Buffer.primary_cursor(b).row == 0
+    assert Buffer.primary_cursor(b).col == 0
+}
+
+test "core buffer basic motions hjkl" {
+    let b = Buffer.from_text(.None, "abc\ndef")
+    Buffer.apply_motion(mut b, .Right)
+    assert Buffer.primary_cursor(b).row == 0
+    assert Buffer.primary_cursor(b).col == 1
+    Buffer.apply_motion(mut b, .Left)
+    assert Buffer.primary_cursor(b).col == 0
+    Buffer.apply_motion(mut b, .Down)
+    assert Buffer.primary_cursor(b).row == 1
+    Buffer.apply_motion(mut b, .Up)
+    assert Buffer.primary_cursor(b).row == 0
+}
+
+test "core buffer word motions w b e" {
+    let b = Buffer.from_text(.None, "hello world")
+    Buffer.apply_motion(mut b, .WordNext)
+    assert Buffer.primary_cursor(b).col == 6
+    Buffer.apply_motion(mut b, .WordBack)
+    assert Buffer.primary_cursor(b).col == 0
+    Buffer.apply_motion(mut b, .WordEnd)
+    assert Buffer.primary_cursor(b).col == 4
+    Buffer.apply_motion(mut b, .WordEnd)
+    assert Buffer.primary_cursor(b).col == 10
+}
+
+test "core buffer line and file motions" {
+    let b = Buffer.from_text(.None, "abc\ndef\nghi")
+    Buffer.apply_motion(mut b, .LineEnd)
+    assert Buffer.primary_cursor(b).col == 3
+    Buffer.apply_motion(mut b, .LineStart)
+    assert Buffer.primary_cursor(b).col == 0
+    Buffer.apply_motion(mut b, .FileEnd)
+    assert Buffer.primary_cursor(b).row == 2
+    Buffer.apply_motion(mut b, .FileStart)
+    assert Buffer.primary_cursor(b).row == 0
+    assert Buffer.primary_cursor(b).col == 0
+}
+
+test "core buffer insert text newline backspace" {
+    let b = Buffer.from_text(.None, "ac")
+    Buffer.set_cursor(mut b, 0, 1)
+    Buffer.insert_text(mut b, "b")
+    assert Buffer.text(b) == "abc"
+    Buffer.insert_newline(mut b)
+    assert Buffer.text(b) == "ab\nc"
+    Buffer.backspace(mut b)
+    assert Buffer.text(b) == "abc"
+    assert b.dirty
+}
+
+test "core buffer delete char and clamp" {
+    let b = Buffer.from_text(.None, "abc")
+    Buffer.delete_char(mut b)
+    assert Buffer.text(b) == "bc"
+    assert Buffer.primary_cursor(b).col == 0
+    Buffer.set_cursor(mut b, 0, 1)
+    Buffer.delete_char(mut b)
+    assert Buffer.text(b) == "b"
+    assert Buffer.primary_cursor(b).col == 1
+}
+
+test "core buffer yank and delete line" {
+    let b = Buffer.from_text(.None, "one\ntwo\nthree")
+    Buffer.apply_motion(mut b, .Down)
+    Buffer.yank_line(mut b)
+    assert b.register == "two\n"
+    assert b.register_linewise
+    Buffer.delete_line(mut b)
+    assert Buffer.text(b) == "one\nthree"
+    assert Buffer.primary_cursor(b).row == 1
+}
+
+test "core buffer clear line cc" {
+    let b = Buffer.from_text(.None, "one\ntwo")
+    Buffer.clear_line(mut b)
+    assert b.lines[0] == ""
+    assert Buffer.text(b) == "\ntwo"
+    assert b.register == "one\n"
+}
+
+test "core buffer operator delete motion" {
+    let b = Buffer.from_text(.None, "hello world")
+    Buffer.apply_operator(mut b, .Delete, .WordNext)
+    assert Buffer.text(b) == "world"
+    assert Buffer.primary_cursor(b).col == 0
+    assert b.register == "hello "
+}
+
+test "core buffer operator yank keeps text" {
+    let b = Buffer.from_text(.None, "hello world")
+    Buffer.apply_operator(mut b, .Yank, .WordNext)
+    assert Buffer.text(b) == "hello world"
+    assert b.register == "hello "
+}
+
+test "core buffer operator change deletes range" {
+    let b = Buffer.from_text(.None, "hello world")
+    Buffer.apply_operator(mut b, .Change, .WordNext)
+    assert Buffer.text(b) == "world"
+}
+
+test "core buffer linewise paste after and before" {
+    let b = Buffer.from_text(.None, "one\ntwo")
+    Buffer.yank_line(mut b)
+    Buffer.paste(mut b, false)
+    assert Buffer.text(b) == "one\none\ntwo"
+    assert Buffer.primary_cursor(b).row == 1
+    Buffer.apply_motion(mut b, .FileStart)
+    Buffer.paste(mut b, true)
+    assert Buffer.text(b) == "one\none\none\ntwo"
+}
+
+test "core buffer charwise paste" {
+    let b = Buffer.from_text(.None, "abc")
+    b.register = "X"
+    b.register_linewise = false
+    Buffer.paste(mut b, false)
+    assert Buffer.text(b) == "aXbc"
+    Buffer.paste(mut b, true)
+    assert Buffer.text(b) == "aXXbc"
+}
+
+test "core buffer multi cursor add below above edit all" {
+    let b = Buffer.from_text(.None, "aa\nbb\ncc")
+    assert Buffer.add_cursor_below(mut b)
+    assert Buffer.cursor_count(b) == 2
+    Buffer.insert_text(mut b, "X")
+    assert Buffer.text(b) == "Xaa\nXbb\ncc"
+    assert Buffer.add_cursor_below(mut b)
+    assert Buffer.cursor_count(b) == 3
+    Buffer.delete_char(mut b)
+    assert Buffer.text(b) == "Xa\nXb\nc"
+    Buffer.clear_cursors(mut b)
+    assert Buffer.cursor_count(b) == 1
+}
+
+test "core buffer add cursor above" {
+    let b = Buffer.from_text(.None, "aa\nbb")
+    Buffer.set_cursor(mut b, 1, 0)
+    assert Buffer.add_cursor_above(mut b)
+    assert Buffer.cursor_count(b) == 2
+    Buffer.insert_text(mut b, "Z")
+    assert Buffer.text(b) == "Zaa\nZbb"
+}

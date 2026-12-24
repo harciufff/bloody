@@ -8,12 +8,24 @@ pub enum Mode { Normal, Insert, Visual, VisualBlock }
 @derive(Copy, Eq)
 pub enum Overlay { None, Dashboard, Cmdline, Picker }
 
+pub struct Snapshot {
+    pub lines: Vec<str>
+    pub cursors: Vec<Cursor>
+    pub dirty: bool
+    pub register: str
+    pub register_linewise: bool
+    pub mode: Mode
+}
+
 pub struct Editor {
     pub mode: Mode
     pub overlay: Overlay
     pub buffer: Buffer
     pub message: str
     pub has_file: bool
+    pub pending: str
+    pub undo_stack: Vec<Snapshot>
+    pub redo_stack: Vec<Snapshot>
 }
 
 pub fn Editor.start() -> Editor {
@@ -23,6 +35,22 @@ pub fn Editor.start() -> Editor {
         buffer: Buffer.empty()
         message: ""
         has_file: false
+        pending: ""
+        undo_stack: []
+        redo_stack: []
+    }
+}
+
+pub fn Editor.from_text(path: Option<str>, text: str) -> Editor {
+    Editor {
+        mode: .Normal
+        overlay: .None
+        buffer: Buffer.from_text(path, text)
+        message: ""
+        has_file: true
+        pending: ""
+        undo_stack: []
+        redo_stack: []
     }
 }
 
@@ -32,6 +60,305 @@ pub fn Mode.name(m: Mode) -> str {
         .Insert => "INSERT"
         .Visual => "VISUAL"
         .VisualBlock => "VISUAL-BLOCK"
+    }
+}
+
+// --- undo / redo ---
+
+pub fn Editor.snapshot(e: Editor) -> Snapshot {
+    let lines: Vec<str> = []
+    for l in e.buffer.lines { lines.push(l.clone()) }
+    let cursors: Vec<Cursor> = []
+    for c in e.buffer.cursors { cursors.push(c) }
+    Snapshot {
+        lines: move lines
+        cursors: move cursors
+        dirty: e.buffer.dirty
+        register: e.buffer.register.clone()
+        register_linewise: e.buffer.register_linewise
+        mode: e.mode
+    }
+}
+
+pub fn Editor.push_undo(mut e: Editor) {
+    let s = Editor.snapshot(e)
+    e.undo_stack.push(move s)
+    e.redo_stack.clear()
+}
+
+priv fn restore_snapshot(mut e: Editor, s: Snapshot) {
+    let lines: Vec<str> = []
+    for l in s.lines { lines.push(l.clone()) }
+    let cursors: Vec<Cursor> = []
+    for c in s.cursors { cursors.push(c) }
+    e.buffer.lines = move lines
+    e.buffer.cursors = move cursors
+    e.buffer.dirty = s.dirty
+    e.buffer.register = s.register.clone()
+    e.buffer.register_linewise = s.register_linewise
+    e.mode = s.mode
+}
+
+pub fn Editor.undo(mut e: Editor) -> bool {
+    if e.undo_stack.len() == 0 { return false }
+    let cur = Editor.snapshot(e)
+    e.redo_stack.push(move cur)
+    let fallback = Editor.snapshot(e)
+    let s = e.undo_stack.pop() ?? fallback
+    restore_snapshot(mut e, s)
+    e.pending = ""
+    true
+}
+
+pub fn Editor.redo(mut e: Editor) -> bool {
+    if e.redo_stack.len() == 0 { return false }
+    let cur = Editor.snapshot(e)
+    e.undo_stack.push(move cur)
+    let fallback = Editor.snapshot(e)
+    let s = e.redo_stack.pop() ?? fallback
+    restore_snapshot(mut e, s)
+    e.pending = ""
+    true
+}
+
+// --- key dispatch ---
+
+priv fn motion_for(key: str) -> Option<Motion> {
+    match key {
+        "h" => .Some(.Left)
+        "l" => .Some(.Right)
+        "k" => .Some(.Up)
+        "j" => .Some(.Down)
+        "w" => .Some(.WordNext)
+        "b" => .Some(.WordBack)
+        "e" => .Some(.WordEnd)
+        "0" => .Some(.LineStart)
+        "$" => .Some(.LineEnd)
+        "G" => .Some(.FileEnd)
+        _ => .None
+    }
+}
+
+priv fn op_name(c: str) -> str {
+    if c == "d" { "d" }
+    else if c == "y" { "y" }
+    else if c == "c" { "c" }
+    else { "" }
+}
+
+priv fn operator_apply(mut e: Editor, op: str, m: Motion) {
+    match op {
+        "d" => {
+            Editor.push_undo(mut e)
+            Buffer.apply_operator(mut e.buffer, .Delete, m)
+        }
+        "y" => {
+            Buffer.apply_operator(mut e.buffer, .Yank, m)
+        }
+        "c" => {
+            Editor.push_undo(mut e)
+            Buffer.apply_operator(mut e.buffer, .Change, m)
+            e.mode = .Insert
+        }
+        _ => {}
+    }
+}
+
+priv fn operator_line(mut e: Editor, op: str) {
+    match op {
+        "d" => {
+            Editor.push_undo(mut e)
+            Buffer.delete_line(mut e.buffer)
+        }
+        "y" => {
+            Buffer.yank_line(mut e.buffer)
+        }
+        "c" => {
+            Editor.push_undo(mut e)
+            Buffer.clear_line(mut e.buffer)
+            e.mode = .Insert
+        }
+        _ => {}
+    }
+}
+
+priv fn normalize_cursors(mut e: Editor) {
+    for i in 0..e.buffer.cursors.len() {
+        let raw = e.buffer.cursors[i]
+        let c = Buffer.clamp_cursor(e.buffer, raw)
+        let row = c.row
+        let line = e.buffer.lines[row].clone()
+        let col = if line.len() > 0 && c.col >= line.len() { line.len() - 1 } else { c.col }
+        e.buffer.cursors[i] = Cursor { row: row, col: col }
+    }
+}
+
+pub fn Editor.handle(mut e: Editor, key: str) {
+    if e.mode is .Insert {
+        handle_insert(mut e, key)
+        return
+    }
+    if e.mode is .Visual || e.mode is .VisualBlock {
+        handle_visual(mut e, key)
+        return
+    }
+    handle_normal(mut e, key)
+}
+
+priv fn handle_normal(mut e: Editor, key: str) {
+    let pending = e.pending.clone()
+    if !pending.is_empty() {
+        if pending == "g" {
+            if key == "g" { Buffer.apply_motion(mut e.buffer, .FileStart) }
+            e.pending = ""
+            return
+        }
+        let base = pending[0..1].clone()
+        let op = op_name(base)
+        if op != "" {
+            if key == base {
+                operator_line(mut e, op)
+                e.pending = ""
+                return
+            }
+            if pending.len() == 1 && key == "g" {
+                e.pending = "${pending}g"
+                return
+            }
+            if pending.len() == 2 && key == "g" {
+                operator_apply(mut e, op, .FileStart)
+                e.pending = ""
+                return
+            }
+            match motion_for(key) {
+                .Some(m) => {
+                    operator_apply(mut e, op, m)
+                    e.pending = ""
+                    return
+                }
+                .None => {
+                    e.pending = ""
+                    return
+                }
+            }
+        }
+        e.pending = ""
+        return
+    }
+    match key {
+        "h" => Buffer.apply_motion(mut e.buffer, .Left)
+        "l" => Buffer.apply_motion(mut e.buffer, .Right)
+        "k" => Buffer.apply_motion(mut e.buffer, .Up)
+        "j" => Buffer.apply_motion(mut e.buffer, .Down)
+        "w" => Buffer.apply_motion(mut e.buffer, .WordNext)
+        "b" => Buffer.apply_motion(mut e.buffer, .WordBack)
+        "e" => Buffer.apply_motion(mut e.buffer, .WordEnd)
+        "0" => Buffer.apply_motion(mut e.buffer, .LineStart)
+        "$" => Buffer.apply_motion(mut e.buffer, .LineEnd)
+        "G" => Buffer.apply_motion(mut e.buffer, .FileEnd)
+        "g" => e.pending = "g"
+        "d" => e.pending = "d"
+        "y" => e.pending = "y"
+        "c" => e.pending = "c"
+        "i" => {
+            Editor.push_undo(mut e)
+            e.mode = .Insert
+        }
+        "a" => {
+            Editor.push_undo(mut e)
+            let c = Buffer.primary_cursor(e.buffer)
+            let line = e.buffer.lines[c.row].clone()
+            let col = if c.col < line.len() { c.col + 1 } else { line.len() }
+            Buffer.set_cursor(mut e.buffer, c.row, col)
+            e.mode = .Insert
+        }
+        "A" => {
+            Editor.push_undo(mut e)
+            let c = Buffer.primary_cursor(e.buffer)
+            let len = e.buffer.lines[c.row].len()
+            Buffer.set_cursor(mut e.buffer, c.row, len)
+            e.mode = .Insert
+        }
+        "I" => {
+            Editor.push_undo(mut e)
+            let c = Buffer.primary_cursor(e.buffer)
+            Buffer.set_cursor(mut e.buffer, c.row, 0)
+            e.mode = .Insert
+        }
+        "o" => {
+            Editor.push_undo(mut e)
+            Buffer.insert_blank_below(mut e.buffer)
+            e.mode = .Insert
+        }
+        "O" => {
+            Editor.push_undo(mut e)
+            Buffer.insert_blank_above(mut e.buffer)
+            e.mode = .Insert
+        }
+        "x" => {
+            Editor.push_undo(mut e)
+            Buffer.delete_char(mut e.buffer)
+            normalize_cursors(mut e)
+        }
+        "p" => {
+            Editor.push_undo(mut e)
+            Buffer.paste(mut e.buffer, false)
+            normalize_cursors(mut e)
+        }
+        "P" => {
+            Editor.push_undo(mut e)
+            Buffer.paste(mut e.buffer, true)
+            normalize_cursors(mut e)
+        }
+        "u" => { let _ = Editor.undo(mut e) }
+        "\x12" => { let _ = Editor.redo(mut e) }
+        "v" => e.mode = .Visual
+        "\x16" => e.mode = .VisualBlock
+        "\x0e" => { let _ = Buffer.add_cursor_below(mut e.buffer) }
+        "\x18" => { let _ = Buffer.add_cursor_above(mut e.buffer) }
+        "\x1b" => {
+            Buffer.clear_cursors(mut e.buffer)
+            e.pending = ""
+            e.mode = .Normal
+        }
+        _ => {}
+    }
+}
+
+priv fn handle_insert(mut e: Editor, key: str) {
+    if key == "\x1b" {
+        normalize_cursors(mut e)
+        Buffer.clear_cursors(mut e.buffer)
+        e.mode = .Normal
+        e.pending = ""
+        return
+    }
+    if key == "\r" || key == "\n" {
+        Buffer.insert_newline(mut e.buffer)
+        return
+    }
+    if key == "\x7f" {
+        Buffer.backspace(mut e.buffer)
+        return
+    }
+    if key.len() == 1 && key.byte(0) >= 32 {
+        Buffer.insert_text(mut e.buffer, key.clone())
+    }
+}
+
+priv fn handle_visual(mut e: Editor, key: str) {
+    if key == "\x1b" {
+        e.mode = .Normal
+        e.pending = ""
+        return
+    }
+    if key == "\x16" {
+        if e.mode is .Visual { e.mode = .VisualBlock } else { e.mode = .Visual }
+        return
+    }
+    match motion_for(key) {
+        .Some(m) => Buffer.apply_motion(mut e.buffer, m)
+        .None => {}
     }
 }
 
