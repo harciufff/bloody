@@ -30,15 +30,7 @@ pub fn Dashboard.selected_path(d: Dashboard) -> Option<str> {
     d.mru.get_cloned(d.selected)
 }
 
-pub fn wordmark() -> Vec<str> {
-    [
-        "██████  ██      ██████  ██████  █████ "
-        "██  ██  ██      ██  ██  ██  ██  ██  ██"
-        "██████  ██      ██  ██  ██  ██  ██  ██"
-        "██  ██  ██      ██  ██  ██  ██  ██  ██"
-        "██████  ██████  ██████  ██████  █████ "
-    ]
-}
+pub fn wordmark() -> str { "bloody" }
 
 // --- MRU persistence (XDG_STATE_HOME/blood/mru, una riga per percorso) ---
 
@@ -84,18 +76,13 @@ pub fn record_mru(path: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     let area = frame.buffer.area
     frame.buffer.paint(area, bloody.theme.base())
-    let rows = batatui.split(area, .Vertical, [.Length(1), .Length(5), .Length(1), .Min(0), .Length(1)], 0)
-
-    for i in 0..5 {
-        if i < rows[1].h {
-            frame.buffer.label(rows[1].row(i), wordmark()[i].clone(), .Center, bloody.theme.accent())
-        }
-    }
-    if rows[2].h > 0 {
-        frame.buffer.label(rows[2], "editor personale · blood", .Center, bloody.theme.muted())
+    let rows = batatui.split(area, .Vertical, [.Length(1), .Length(1), .Min(0), .Length(1)], 0)
+    let _ = frame.buffer.write(rows[0], " ${wordmark()}", bloody.theme.accent())
+    if rows[1].h > 0 {
+        let _ = frame.buffer.write(rows[1], " editor personale", bloody.theme.muted())
     }
 
-    let body = rows[3]
+    let body = rows[2]
     if body.w >= 40 && body.h >= 6 {
         let cols = batatui.split(body, .Horizontal, [.Percentage(50), .Percentage(50)], 1)
         let recent = batatui.Block {
@@ -140,8 +127,8 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
         }
     }
 
-    if rows[4].h > 0 {
-        frame.buffer.label(rows[4], " BLOOD v0.1 · hjkl muovi · i inserisci · : comandi · q esci", .Center, bloody.theme.dim())
+    if rows[3].h > 0 {
+        frame.buffer.label(rows[3], " BLOOD v0.1 · hjkl muovi · i inserisci · : comandi · q esci", .Center, bloody.theme.dim())
     }
 }
 
@@ -177,7 +164,7 @@ test "dashboard renders wordmark and hints in 80x24" {
     let f = batatui.Terminal {}.frame(area)
     draw_dashboard(mut f, Dashboard.new(["src/main.blood", "docs/KEYMAP.md"]))
     let plain = f.buffer.plain()
-    assert plain.contains("██████")
+    assert plain.contains("bloody")
     assert plain.contains("recenti")
     assert plain.contains("src/main.blood")
     assert plain.contains("nuovo file")
