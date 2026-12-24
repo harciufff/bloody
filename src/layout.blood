@@ -1,15 +1,26 @@
 namespace bloody
 
 // Albero di split interni all'editor. Leaf = vista su un buffer.
-// Contratto di Fase 0: la slice D implementa crea/chiudi/focus/resize.
+// Contratto di Fase 0: crea/chiudi/focus/resize implementati qui.
+// I rect dei pane sono calcolati con batatui.split (nessuno split nativo del terminale).
 
 @derive(Copy, Eq)
 pub enum Dir { Horizontal, Vertical }
 
 @derive(Copy, Eq)
+pub enum Focus { Left, Right, Up, Down }
+
+@derive(Copy, Eq)
 pub enum Node {
     Leaf(u64)
     Split { dir: Dir, first: u64, second: u64, ratio: u64 }
+}
+
+@derive(Copy, Eq)
+pub struct Pane {
+    pub id: u64
+    pub buffer: u64
+    pub area: batatui.Rect
 }
 
 pub struct LayoutTree {
@@ -23,12 +34,204 @@ pub fn LayoutTree.single() -> LayoutTree {
     LayoutTree { nodes: [Node.Leaf(0)], root: .Some(0), focus: 0, next_id: 1 }
 }
 
-pub fn LayoutTree.leaf_count(t: LayoutTree) -> u64 {
-    let n: u64 = 0
-    for node in t.nodes {
-        if node is .Leaf(_) { n += 1 }
+priv fn count_leaves(nodes: Vec<Node>, id: u64) -> u64 {
+    match nodes[id] {
+        .Leaf(_) => 1,
+        .Split { dir: _, first, second, ratio: _ } => count_leaves(nodes, first) + count_leaves(nodes, second),
     }
-    n
+}
+
+pub fn LayoutTree.leaf_count(t: LayoutTree) -> u64 {
+    if t.root is .Some(id) { return count_leaves(t.nodes, id) }
+    0
+}
+
+priv fn first_leaf(nodes: Vec<Node>, id: u64) -> u64 {
+    match nodes[id] {
+        .Leaf(_) => id,
+        .Split { dir: _, first, second: _, ratio: _ } => first_leaf(nodes, first),
+    }
+}
+
+priv fn has_leaf(nodes: Vec<Node>, id: u64, want: u64) -> bool {
+    match nodes[id] {
+        .Leaf(_) => id == want,
+        .Split { dir: _, first, second, ratio: _ } => has_leaf(nodes, first, want) || has_leaf(nodes, second, want),
+    }
+}
+
+// Crea uno split sul pane in focus; il nuovo pane diventa il focus.
+// Restituisce l'id del nuovo leaf.
+pub fn LayoutTree.create(mut t: LayoutTree, dir: Dir) -> u64 {
+    let old = t.focus
+    let new_leaf = t.nodes.len()
+    t.nodes.push(Node.Leaf(0))
+    let split_id = t.nodes.len()
+    t.nodes.push(Node.Split { dir: dir, first: old, second: new_leaf, ratio: 50 })
+    if t.root is .Some(r) {
+        if r == old { t.root = .Some(split_id) }
+    }
+    for i in 0..split_id {
+        let n = t.nodes[i]
+        if n is .Split { dir: d, first: f, second: s, ratio: ra } {
+            if f == old {
+                t.nodes[i] = Node.Split { dir: d, first: split_id, second: s, ratio: ra }
+            } else if s == old {
+                t.nodes[i] = Node.Split { dir: d, first: f, second: split_id, ratio: ra }
+            }
+        }
+    }
+    t.next_id = t.nodes.len()
+    t.focus = new_leaf
+    new_leaf
+}
+
+// Chiude il pane in focus e sposta il focus sul sibling. L'ultimo pane non si chiude.
+pub fn LayoutTree.close(mut t: LayoutTree) -> bool {
+    if LayoutTree.leaf_count(t) <= 1 { return false }
+    let target = t.focus
+    let found = find_parent(t.nodes, t.root, target)
+    let .Some((p, in_first)) = found else { return false }
+    let parent_node = t.nodes[p]
+    let sibling = match parent_node {
+        .Split { dir: _, first: f, second: s, ratio: _ } => if in_first { s } else { f },
+        .Leaf(_) => return false,
+    }
+    if t.root is .Some(r) {
+        if r == p { t.root = .Some(sibling) }
+    }
+    for i in 0..t.nodes.len() {
+        if i == p { continue }
+        let n = t.nodes[i]
+        if n is .Split { dir: d, first: f, second: s, ratio: ra } {
+            if f == p {
+                t.nodes[i] = Node.Split { dir: d, first: sibling, second: s, ratio: ra }
+            } else if s == p {
+                t.nodes[i] = Node.Split { dir: d, first: f, second: sibling, ratio: ra }
+            }
+        }
+    }
+    t.focus = first_leaf(t.nodes, sibling)
+    true
+}
+
+pub fn LayoutTree.focus_id(mut t: LayoutTree, id: u64) -> bool {
+    if id >= t.nodes.len() { return false }
+    let ok = if t.root is .Some(r) { has_leaf(t.nodes, r, id) } else { false }
+    if ok { t.focus = id }
+    ok
+}
+
+priv fn ratio_percent(r: u64) -> u64 {
+    if r < 5 { 5 } else if r > 95 { 95 } else { r }
+}
+
+priv fn range_gap(a0: u64, a1: u64, b0: u64, b1: u64) -> u64 {
+    if a1 <= b0 { b0 - a1 } else if b1 <= a0 { a0 - b1 } else { 0 }
+}
+
+priv fn collect_rects(nodes: Vec<Node>, id: u64, area: batatui.Rect, mut out: Vec<Pane>) {
+    let n = nodes[id]
+    if n is .Leaf(buf) {
+        out.push(Pane { id: id, buffer: buf, area: area })
+        return
+    }
+    if n is .Split { dir: d, first: f, second: s, ratio: ra } {
+        let r = ratio_percent(ra)
+        let parts = match d {
+            .Horizontal => batatui.split(area, .Horizontal, [.Percentage(r), .Percentage(100 - r)], 0),
+            .Vertical => batatui.split(area, .Vertical, [.Percentage(r), .Percentage(100 - r)], 0),
+        }
+        collect_rects(nodes, f, parts[0], mut out)
+        collect_rects(nodes, s, parts[1], mut out)
+    }
+}
+
+// Rect di ogni leaf nell'area data, in ordine di albero.
+pub fn LayoutTree.rects(t: LayoutTree, area: batatui.Rect) -> Vec<Pane> {
+    let out: Vec<Pane> = []
+    if t.root is .Some(r) { collect_rects(t.nodes, r, area, mut out) }
+    out
+}
+
+// Sposta il focus sul pane adiacente nella direzione richiesta (geometria dei rect).
+pub fn LayoutTree.focus_dir(mut t: LayoutTree, area: batatui.Rect, dir: Focus) -> bool {
+    let panes = t.rects(area)
+    let current: Option<Pane> = .None
+    for p in panes {
+        if p.id == t.focus { current = .Some(p) }
+    }
+    let .Some(cur) = current else { return false }
+    let has_best = false
+    let best_id: u64 = 0
+    let best_score: u64 = 0
+    for p in panes {
+        if p.id == cur.id { continue }
+        let ok = match dir {
+            .Left => p.area.right() <= cur.area.x,
+            .Right => p.area.x >= cur.area.right(),
+            .Up => p.area.bottom() <= cur.area.y,
+            .Down => p.area.y >= cur.area.bottom(),
+        }
+        if ok {
+            let primary = match dir {
+                .Left => cur.area.x - p.area.right(),
+                .Right => p.area.x - cur.area.right(),
+                .Up => cur.area.y - p.area.bottom(),
+                .Down => p.area.y - cur.area.bottom(),
+            }
+            let orth = match dir {
+                .Left | .Right => range_gap(p.area.y, p.area.bottom(), cur.area.y, cur.area.bottom()),
+                .Up | .Down => range_gap(p.area.x, p.area.right(), cur.area.x, cur.area.right()),
+            }
+            let score = primary * 1000000 + orth
+            if !has_best || score < best_score {
+                has_best = true
+                best_id = p.id
+                best_score = score
+            }
+        }
+    }
+    if has_best {
+        t.focus = best_id
+        return true
+    }
+    false
+}
+
+priv fn find_parent_live(nodes: Vec<Node>, id: u64, target: u64) -> Option<(u64, bool)> {
+    match nodes[id] {
+        .Leaf(_) => .None,
+        .Split { dir: _, first: f, second: s, ratio: _ } => {
+            if f == target { return .Some((id, true)) }
+            if s == target { return .Some((id, false)) }
+            let left = find_parent_live(nodes, f, target)
+            if left is .Some(found) { return .Some(found) }
+            find_parent_live(nodes, s, target)
+        }
+    }
+}
+
+priv fn find_parent(nodes: Vec<Node>, root: Option<u64>, target: u64) -> Option<(u64, bool)> {
+    if root is .Some(r) { return find_parent_live(nodes, r, target) }
+    .None
+}
+
+// Ridimensiona lo split padre del pane in focus: delta positivo allarga il focus.
+pub fn LayoutTree.resize(mut t: LayoutTree, delta: i64) -> bool {
+    let target = t.focus
+    let parent = find_parent(t.nodes, t.root, target)
+    let .Some(found) = parent else { return false }
+    let idx = found.0
+    let in_first = found.1
+    let n = t.nodes[idx]
+    if n is .Split { dir: d, first: f, second: s, ratio: ra } {
+        let signed = if in_first { ra.to_i64() + delta } else { ra.to_i64() - delta }
+        let clamped = std.num.clamp(signed, 10, 90)
+        t.nodes[idx] = Node.Split { dir: d, first: f, second: s, ratio: clamped.to_u64() }
+        return true
+    }
+    false
 }
 
 test "single layout has one leaf focused" {

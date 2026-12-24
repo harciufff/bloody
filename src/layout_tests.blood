@@ -1,0 +1,90 @@
+namespace bloody
+
+test "layout create splits focus and rects partition area" {
+    let t = LayoutTree.single()
+    let new_id = LayoutTree.create(mut t, .Horizontal)
+    assert LayoutTree.leaf_count(t) == 2
+    assert t.focus == new_id
+    let panes = LayoutTree.rects(t, batatui.Rect { x: 0, y: 0, w: 80, h: 24 })
+    assert panes.len() == 2
+    assert panes[0].area == batatui.Rect { x: 0, y: 0, w: 40, h: 24 }
+    assert panes[1].area == batatui.Rect { x: 40, y: 0, w: 40, h: 24 }
+    assert panes[0].area.w + panes[1].area.w == 80
+}
+
+test "layout vertical split stacks panes" {
+    let t = LayoutTree.single()
+    LayoutTree.create(mut t, .Vertical)
+    let panes = LayoutTree.rects(t, batatui.Rect { x: 0, y: 0, w: 80, h: 24 })
+    assert panes.len() == 2
+    assert panes[0].area == batatui.Rect { x: 0, y: 0, w: 80, h: 12 }
+    assert panes[1].area == batatui.Rect { x: 0, y: 12, w: 80, h: 12 }
+}
+
+test "layout nested split and close restores sibling focus" {
+    let t = LayoutTree.single()
+    let right = LayoutTree.create(mut t, .Horizontal)
+    let bottom = LayoutTree.create(mut t, .Vertical)
+    assert LayoutTree.leaf_count(t) == 3
+    assert t.focus == bottom
+    assert LayoutTree.close(mut t)
+    assert LayoutTree.leaf_count(t) == 2
+    assert t.focus == right
+    let panes = LayoutTree.rects(t, batatui.Rect { x: 0, y: 0, w: 80, h: 24 })
+    assert panes.len() == 2
+    assert panes[1].area == batatui.Rect { x: 40, y: 0, w: 40, h: 24 }
+    assert LayoutTree.close(mut t)
+    assert LayoutTree.leaf_count(t) == 1
+    assert !LayoutTree.close(mut t)
+    assert LayoutTree.leaf_count(t) == 1
+}
+
+test "layout focus follows geometry in all directions" {
+    let t = LayoutTree.single()
+    let right = LayoutTree.create(mut t, .Horizontal)
+    let area = batatui.Rect { x: 0, y: 0, w: 80, h: 24 }
+    assert t.focus == right
+    assert LayoutTree.focus_dir(mut t, area, .Left)
+    assert t.focus == 0
+    assert LayoutTree.focus_dir(mut t, area, .Right)
+    assert t.focus == right
+    let bottom = LayoutTree.create(mut t, .Vertical)
+    assert t.focus == bottom
+    assert LayoutTree.focus_dir(mut t, area, .Up)
+    assert t.focus == right
+    assert LayoutTree.focus_dir(mut t, area, .Down)
+    assert t.focus == bottom
+    assert LayoutTree.focus_dir(mut t, area, .Left)
+    assert t.focus == 0
+    assert !LayoutTree.focus_dir(mut t, area, .Left)
+}
+
+test "layout resize adjusts parent split ratio within bounds" {
+    let t = LayoutTree.single()
+    LayoutTree.create(mut t, .Horizontal)
+    let area = batatui.Rect { x: 0, y: 0, w: 100, h: 10 }
+    // il focus e' il secondo pane: delta positivo lo allarga (ratio primo pane scende)
+    assert LayoutTree.resize(mut t, 10)
+    let wider = LayoutTree.rects(t, area)
+    assert wider[0].area.w == 40
+    assert wider[1].area.w == 60
+    assert LayoutTree.resize(mut t, 100)
+    let clamped = LayoutTree.rects(t, area)
+    assert clamped[0].area.w == 10
+    assert clamped[1].area.w == 90
+    assert LayoutTree.resize(mut t, -1000)
+    let other = LayoutTree.rects(t, area)
+    assert other[0].area.w == 90
+    assert other[1].area.w == 10
+}
+
+test "layout focus_id rejects dead or unknown leaves" {
+    let t = LayoutTree.single()
+    let right = LayoutTree.create(mut t, .Horizontal)
+    let left_id = 0
+    assert LayoutTree.focus_id(mut t, left_id)
+    assert t.focus == 0
+    assert !LayoutTree.focus_id(mut t, 999)
+    assert LayoutTree.focus_id(mut t, right)
+    assert t.focus == right
+}

@@ -1,0 +1,67 @@
+namespace bloody
+
+test "clipboard osc52 sequence encodes text as base64" {
+    assert osc52_sequence("hi") == "\x1b]52;c;aGk=\x07"
+    assert osc52_sequence("") == "\x1b]52;c;\x07"
+}
+
+test "clipboard internal register always survives yank" {
+    let c = Clipboard.new()
+    assert Clipboard.get(c) == ""
+    Clipboard.set(mut c, "prima riga")
+    assert Clipboard.get(c) == "prima riga"
+    Clipboard.set(mut c, "sostituita")
+    assert Clipboard.get(c) == "sostituita"
+    let copy = Clipboard.get(c)
+    Clipboard.set(mut c, "altro")
+    assert copy == "sostituita"
+    assert Clipboard.get(c) == "altro"
+}
+
+test "clipboard fallback command order and separate args" {
+    let copy = copy_commands()
+    assert copy.len() == 4
+    assert copy[0].program == "pbcopy"
+    assert copy[0].args.is_empty()
+    assert copy[1].program == "wl-copy"
+    assert copy[2].program == "xclip"
+    assert copy[2].args == ["-selection", "clipboard"]
+    assert copy[3].program == "xsel"
+    assert copy[3].args == ["--clipboard", "--input"]
+
+    let paste = paste_commands()
+    assert paste.len() == 4
+    assert paste[0].program == "pbpaste"
+    assert paste[1].program == "wl-paste"
+    assert paste[2].program == "xclip"
+    assert paste[2].args == ["-o", "-selection", "clipboard"]
+    assert paste[3].program == "xsel"
+    assert paste[3].args == ["--clipboard", "--output"]
+}
+
+pub layer FailingProcess: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotFound, cmd.program)
+    }
+    fn self_path() -> str fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotFound, "")
+    }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } {
+        let _ = pid
+        let _ = sig
+        fail std.os.Errno { code: std.os.ESRCH }
+    }
+    fn ignore_sigpipe() { () }
+    fn exit(code: u8) { let _ = code; () }
+}
+
+test "clipboard paste falls back to internal register without system clipboard" {
+    let c = Clipboard.new()
+    provide { FailingProcess } {
+        Clipboard.set(mut c, "registro interno")
+        let pasted = Clipboard.paste(mut c)
+        assert pasted == "registro interno"
+        assert c.backend == "internal"
+    }
+}

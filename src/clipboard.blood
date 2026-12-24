@@ -1,0 +1,153 @@
+namespace bloody
+
+// Clipboard: registro interno sempre aggiornato, OSC 52 in scrittura e
+// fallback a processi esterni con argomenti separati (mai stringhe shell).
+
+pub struct ClipboardCmd {
+    pub program: str
+    pub args: Vec<str>
+}
+
+pub struct Clipboard {
+    pub register: str
+    pub backend: str
+    pub last_ok: bool
+}
+
+pub fn Clipboard.new() -> Clipboard {
+    Clipboard { register: "", backend: "internal", last_ok: true }
+}
+
+// --- Registro interno (funziona anche senza clipboard di sistema) ---
+
+pub fn Clipboard.set(mut c: Clipboard, text: str) {
+    c.register = text.clone()
+}
+
+pub fn Clipboard.get(c: Clipboard) -> str {
+    c.register.clone()
+}
+
+// --- OSC 52 ---
+
+pub fn osc52_sequence(text: str) -> str {
+    let encoded = std.enc.base64_str(std.bytes.of_str(text), std.enc.Base64.Standard)
+    "\x1b]52;c;${encoded}\x07"
+}
+
+priv fn write_osc52(text: str) -> bool needs { std.sys.Stdio } {
+    let seq = osc52_sequence(text)
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(seq))?
+        true
+    } catch {
+        _ => false,
+    }
+}
+
+// --- Fallback processi esterni (ordine macOS -> Wayland -> X11) ---
+
+pub fn copy_commands() -> Vec<ClipboardCmd> {
+    [
+        ClipboardCmd { program: "pbcopy", args: [] }
+        ClipboardCmd { program: "wl-copy", args: [] }
+        ClipboardCmd { program: "xclip", args: ["-selection", "clipboard"] }
+        ClipboardCmd { program: "xsel", args: ["--clipboard", "--input"] }
+    ]
+}
+
+pub fn paste_commands() -> Vec<ClipboardCmd> {
+    [
+        ClipboardCmd { program: "pbpaste", args: [] }
+        ClipboardCmd { program: "wl-paste", args: [] }
+        ClipboardCmd { program: "xclip", args: ["-o", "-selection", "clipboard"] }
+        ClipboardCmd { program: "xsel", args: ["--clipboard", "--output"] }
+    ]
+}
+
+priv fn exit_ok(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn copy_to(program: str, move args: Vec<str>, text: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args
+    let child = try { std.sys.spawn_stdin(cmd)? } catch { _ => return false }
+    try {
+        child.write_all(std.bytes.of_str(text))?
+    } catch {
+        _ => {
+            std.sys.PipeChild.abort(move child)
+            return false
+        }
+    }
+    let out = try { child.close()? } catch { _ => return false }
+    exit_ok(out.status)
+}
+
+priv fn copy_system(text: str) -> Option<str> needs { std.sys.Process } {
+    for spec in copy_commands() {
+        let name = spec.program.clone()
+        if copy_to(spec.program, spec.args.clone(), text) {
+            return .Some(name)
+        }
+    }
+    .None
+}
+
+priv fn paste_from(program: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args
+    let out = try { std.sys.Process.run_status(cmd)? } catch { _ => return .None }
+    if exit_ok(out.status) {
+        return .Some(out.stdout.clone())
+    }
+    .None
+}
+
+priv fn paste_system() -> Option<(str, str)> needs { std.sys.Process } {
+    for spec in paste_commands() {
+        let name = spec.program.clone()
+        let got = paste_from(spec.program, spec.args.clone())
+        if got is .Some(text) { return .Some((text, name)) }
+    }
+    .None
+}
+
+// --- API editor ---
+
+// Scrive SEMPRE nel registro interno; poi tenta OSC 52 e, se fallisce, i fallback.
+pub fn Clipboard.yank(mut c: Clipboard, text: str) -> bool needs { std.sys.Stdio, std.sys.Process } {
+    c.register = text.clone()
+    if write_osc52(text) {
+        c.backend = "osc52"
+        c.last_ok = true
+        return true
+    }
+    let fallback = copy_system(text)
+    if fallback is .Some(name) {
+        c.backend = name
+        c.last_ok = true
+        return true
+    }
+    c.backend = "internal"
+    c.last_ok = false
+    false
+}
+
+// Legge dal sistema se disponibile e aggiorna il registro; altrimenti usa il registro.
+pub fn Clipboard.paste(mut c: Clipboard) -> str needs { std.sys.Process } {
+    let got = paste_system()
+    if got is .Some(pair) {
+        c.register = pair.0.clone()
+        c.backend = pair.1
+        c.last_ok = true
+        return pair.0
+    }
+    c.backend = "internal"
+    c.last_ok = c.register.len() > 0
+    c.register.clone()
+}
