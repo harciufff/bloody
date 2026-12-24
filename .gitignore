@@ -1,3 +1,4 @@
 .git/
 .blood-cache/
 *.swp
+.blood/

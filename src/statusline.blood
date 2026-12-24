@@ -1,0 +1,29 @@
+namespace bloody
+
+// Costruzione della status line:
+// -- MODE -- | percorso [+dirty] | Ln Col | cursori: N | diagnostici: E/W | LSP: nome/stato | messaggio
+
+pub fn render(e: Editor, errors: u64, warnings: u64, lsp: str) -> str {
+    let cur = e.buffer.cursors[0]
+    let dirty = if e.buffer.dirty { " [+]" } else { "" }
+    let diag = "${errors}/${warnings}"
+    let msg = e.message.clone()
+    let base = "-- ${Mode.name(e.mode)} -- | ${e.buffer.name()}$dirty | Ln ${cur.row+1} Col ${cur.col+1} | cursori: ${e.buffer.cursor_count()} | diagnostici: $diag | LSP: $lsp"
+    if msg.is_empty() { base } else { "$base | $msg" }
+}
+
+test "status line format" {
+    let e = Editor.start()
+    e.buffer.path = .Some("src/main.blood")
+    e.buffer.dirty = true
+    let s = render(e, 2, 1, "blood:ready")
+    assert s.starts_with("-- NORMAL -- | src/main.blood [+] | Ln 1 Col 1 | cursori: 1 | diagnostici: 2/1 | LSP: blood:ready")
+    e.message = "ok"
+    assert render(e, 0, 0, "off").ends_with("| ok")
+}
+
+test "status line reflects mode change" {
+    let e = Editor.start()
+    e.mode = .Insert
+    assert render(e, 0, 0, "off").starts_with("-- INSERT --")
+}

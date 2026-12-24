@@ -1,0 +1,61 @@
+namespace bloody
+
+@derive(Copy, Eq)
+pub struct Cursor {
+    pub row: u64
+    pub col: u64
+}
+
+pub struct Buffer {
+    pub path: Option<str>
+    pub lines: Vec<str>
+    pub dirty: bool
+    pub cursors: Vec<Cursor>
+}
+
+pub fn Buffer.empty() -> Buffer {
+    Buffer {
+        path: .None
+        lines: [""]
+        dirty: false
+        cursors: [Cursor { row: 0, col: 0 }]
+    }
+}
+
+pub fn Buffer.from_text(path: Option<str>, text: str) -> Buffer {
+    let lines = text.lines()
+    if lines.is_empty() { lines.push("") }
+    let b = Buffer.empty()
+    b.path = path.clone()
+    b.lines = move lines
+    b
+}
+
+pub fn Buffer.text(b: Buffer) -> str {
+    std.text.join(b.lines, "\n")
+}
+
+pub fn Buffer.name(b: Buffer) -> str {
+    match b.path {
+        .Some(p) => p.clone()
+        .None => "[nuovo]"
+    }
+}
+
+pub fn Buffer.cursor_count(b: Buffer) -> u64 { b.cursors.len() }
+
+test "buffer from text keeps lines and cursor" {
+    let b = Buffer.from_text(.Some("a.txt"), "uno\ndue\ntre")
+    assert b.lines.len() == 3
+    assert b.lines[1] == "due"
+    assert b.name() == "a.txt"
+    assert b.cursors.len() == 1
+    assert !b.dirty
+}
+
+test "empty buffer has one line" {
+    let b = Buffer.empty()
+    assert b.lines.len() == 1
+    assert b.lines[0] == ""
+    assert b.name() == "[nuovo]"
+}

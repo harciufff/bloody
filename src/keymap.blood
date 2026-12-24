@@ -1,0 +1,58 @@
+namespace bloody
+
+// Registro unico tasto -> comando. Picker, dashboard e status line leggono da qui.
+// docs/KEYMAP.md è il contratto: ogni tasto dichiarato qui ha un test.
+
+@derive(Copy, Eq)
+pub enum Command {
+    Quit
+    OpenFile
+    NewFile
+    Save
+    Finder
+    Down
+    Up
+    Select
+    Nothing
+}
+
+pub struct Binding {
+    pub keys: str
+    pub cmd: Command
+    pub label: str
+}
+
+pub fn bindings() -> Vec<Binding> {
+    [
+        Binding { keys: "q", cmd: .Quit, label: "esci" }
+        Binding { keys: "\x10", cmd: .Finder, label: "fuzzy finder" }
+        Binding { keys: "n", cmd: .NewFile, label: "nuovo file" }
+        Binding { keys: ":e", cmd: .OpenFile, label: "apri file" }
+        Binding { keys: ":w", cmd: .Save, label: "salva" }
+        Binding { keys: "j", cmd: .Down, label: "giu" }
+        Binding { keys: "k", cmd: .Up, label: "su" }
+        Binding { keys: "\r", cmd: .Select, label: "apri" }
+    ]
+}
+
+pub fn label_for(cmd: Command) -> str {
+    for b in bindings() {
+        if b.cmd == cmd { return b.label.clone() }
+    }
+    ""
+}
+
+pub fn command_for(key: str) -> Command {
+    for b in bindings() {
+        if b.keys == key { return b.cmd }
+    }
+    .Nothing
+}
+
+test "keymap resolves declared keys" {
+    assert command_for("q") == .Quit
+    assert command_for("\x10") == .Finder
+    assert command_for("\r") == .Select
+    assert command_for("Z") == .Nothing
+    assert label_for(.Quit) == "esci"
+}

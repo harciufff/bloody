@@ -1,0 +1,51 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "batatui"
+      url: "https://github.com/orhun/batatui"
+      version: "0.1.0"
+      commit: "148b86ce2f21cf4f38402358762f7bb8d625d682"
+      hash: "blake3:651b221717300373a401316e295e61a1379ba31e6c428236738855ca0e589d14"
+      caps: [.Clock, .Env, .Fs, .Process, .Stdio, .Tty]
+      allow_ffi: true
+    }
+    LockedDep {
+      name: "fuzzy"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:0e652ce2526adced24b88087b6831823d4015baf51434f2e9cfcf02a86b0e6fe"
+      path: "pkg/fuzzy"
+    }
+    LockedDep {
+      name: "jsonrpc"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:28e1c4d438a222d8c19c04493319ce249fe92b25c04e26af7db229677920716a"
+      path: "pkg/jsonrpc"
+    }
+    LockedDep {
+      name: "syntax"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:7ccf3fd4c197dbac70d16d96f421cf16973a1140241f1e639a336c3171242542"
+      path: "pkg/syntax"
+    }
+    LockedDep {
+      name: "walk"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:93dabafa80fafaf00dbc83bd6d2d36e446a9a8f9e37697cdaa3f169ce7d051b0"
+      path: "pkg/walk"
+      caps: [.Env, .Fs, .Process]
+      allow_ffi: true
+    }
+  ]
+}

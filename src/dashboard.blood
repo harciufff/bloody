@@ -1,0 +1,169 @@
+namespace bloody
+
+// Dashboard di avvio: wordmark BLOOD, MRU recenti (max 10), azioni rapide, hint keymap.
+
+pub const MRU_MAX: u64 = 10
+
+pub struct Dashboard {
+    pub mru: Vec<str>
+    pub selected: u64
+}
+
+pub fn Dashboard.new(move mru: Vec<str>) -> Dashboard {
+    Dashboard { mru: mru, selected: 0 }
+}
+
+pub fn Dashboard.down(mut d: Dashboard) {
+    if d.mru.len() > 0 { d.selected = (d.selected + 1) % d.mru.len() }
+}
+
+pub fn Dashboard.up(mut d: Dashboard) {
+    if d.mru.len() > 0 { d.selected = (d.selected + d.mru.len() - 1) % d.mru.len() }
+}
+
+pub fn Dashboard.selected_path(d: Dashboard) -> Option<str> {
+    d.mru.get_cloned(d.selected)
+}
+
+pub fn wordmark() -> Vec<str> {
+    [
+        "██████  ██      ██████  ██████  █████ "
+        "██  ██  ██      ██  ██  ██  ██  ██  ██"
+        "██████  ██      ██  ██  ██  ██  ██  ██"
+        "██  ██  ██      ██  ██  ██  ██  ██  ██"
+        "██████  ██████  ██████  ██████  █████ "
+    ]
+}
+
+// --- MRU persistence (XDG_STATE_HOME/blood/mru, una riga per percorso) ---
+
+pub fn state_file() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_STATE_HOME") ?? ""
+    if !xdg.is_empty() { return "$xdg/blood/mru" }
+    let home = std.sys.Env.var("HOME") ?? "."
+    "$home/.local/state/blood/mru"
+}
+
+pub fn load_mru() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let path = state_file()
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let p = line.trim().clone()
+        if p.is_empty() { continue }
+        if out.len() >= MRU_MAX { break }
+        if !out.contains(p) { out.push(p.clone()) }
+    }
+    out
+}
+
+pub fn record_mru(path: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let old = load_mru()
+    let out: Vec<str> = []
+    if !path.is_empty() { out.push(path.clone()) }
+    for p in old {
+        if p != path && out.len() < MRU_MAX { out.push(p.clone()) }
+    }
+    let file = state_file()
+    let dir = std.path.parent(file) ?? ""
+    if !dir.is_empty() { let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { _ => () } }
+    let body = std.text.join(out, "\n")
+    let bytes: Vec<u8> = std.bytes.of_str(body)
+    let _ = try { std.sys.Fs.write(file, bytes)? } catch { _ => () }
+    out
+}
+
+// --- Rendering ---
+
+pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
+    let area = frame.buffer.area
+    frame.buffer.paint(area, bloody.theme.base())
+    let rows = batatui.split(area, .Vertical, [.Length(1), .Length(5), .Length(1), .Min(0), .Length(1)], 0)
+
+    for i in 0..5 {
+        if i < rows[1].h {
+            frame.buffer.label(rows[1].row(i), wordmark()[i].clone(), .Center, bloody.theme.accent())
+        }
+    }
+    if rows[2].h > 0 {
+        frame.buffer.label(rows[2], "editor personale · blood", .Center, bloody.theme.muted())
+    }
+
+    let body = rows[3]
+    if body.w >= 40 && body.h >= 6 {
+        let cols = batatui.split(body, .Horizontal, [.Percentage(50), .Percentage(50)], 1)
+        let recent = batatui.Block {
+            title: " recenti "
+            kind: .Rounded
+            border_style: bloody.theme.border()
+            title_style: bloody.theme.accent()
+            style: bloody.theme.base()
+        }
+        frame.render_widget(recent, cols[0])
+        let inner = recent.inner(cols[0])
+        if d.mru.is_empty() {
+            frame.buffer.label(inner.row(0), "nessun file recente", .Center, bloody.theme.dim())
+        } else {
+            for i in 0..min(d.mru.len(), inner.h) {
+                let st = if i == d.selected { bloody.theme.selected() } else { bloody.theme.base() }
+                let r = inner.row(i)
+                frame.buffer.paint(r, st)
+                frame.buffer.write(r, "${i+1}  ${d.mru[i]}", st)
+            }
+        }
+
+        let actions = batatui.Block {
+            title: " azioni "
+            kind: .Rounded
+            border_style: bloody.theme.border()
+            title_style: bloody.theme.accent()
+            style: bloody.theme.base()
+        }
+        frame.render_widget(actions, cols[1])
+        let ai = actions.inner(cols[1])
+        let lines = [
+            "n   nuovo file"
+            "^P  fuzzy finder (apri file)"
+            "q   esci"
+            ""
+            "hjkl  movimento"
+            "i     insert mode"
+            ":e :w :q :bd :bnext :bprev"
+        ]
+        for i in 0..min(ai.h, lines.len()) {
+            if i == 1 { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.muted()) }
+            else if i == 0 || i == 2 { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.base()) }
+            else { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.muted()) }
+        }
+    }
+
+    if rows[4].h > 0 {
+        frame.buffer.label(rows[4], " BLOOD v0.1 · hjkl muovi · i inserisci · : comandi · q esci", .Center, bloody.theme.dim())
+    }
+}
+
+priv fn min(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+test "dashboard selection wraps" {
+    let d = Dashboard.new(["a", "b", "c"])
+    d.down()
+    assert d.selected == 1
+    d.down()
+    d.down()
+    assert d.selected == 0
+    d.up()
+    assert d.selected == 2
+    assert d.selected_path() is .Some("c")
+}
+
+test "dashboard renders wordmark and hints in 80x24" {
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_dashboard(mut f, Dashboard.new(["src/main.blood", "docs/KEYMAP.md"]))
+    let plain = f.buffer.plain()
+    assert plain.contains("██████")
+    assert plain.contains("recenti")
+    assert plain.contains("src/main.blood")
+    assert plain.contains("nuovo file")
+    assert plain.contains("q   esci")
+}

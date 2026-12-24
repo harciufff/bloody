@@ -1,0 +1,44 @@
+namespace bloody
+
+// State machine dei 4 modi; cmdline, picker e dashboard sono overlay, non modi.
+
+@derive(Copy, Eq)
+pub enum Mode { Normal, Insert, Visual, VisualBlock }
+
+@derive(Copy, Eq)
+pub enum Overlay { None, Dashboard, Cmdline, Picker }
+
+pub struct Editor {
+    pub mode: Mode
+    pub overlay: Overlay
+    pub buffer: Buffer
+    pub message: str
+    pub has_file: bool
+}
+
+pub fn Editor.start() -> Editor {
+    Editor {
+        mode: .Normal
+        overlay: .Dashboard
+        buffer: Buffer.empty()
+        message: ""
+        has_file: false
+    }
+}
+
+pub fn Mode.name(m: Mode) -> str {
+    match m {
+        .Normal => "NORMAL"
+        .Insert => "INSERT"
+        .Visual => "VISUAL"
+        .VisualBlock => "VISUAL-BLOCK"
+    }
+}
+
+test "editor starts on dashboard in normal mode" {
+    let e = Editor.start()
+    assert e.mode == .Normal
+    assert e.overlay == .Dashboard
+    assert !e.has_file
+    assert Mode.name(.VisualBlock) == "VISUAL-BLOCK"
+}

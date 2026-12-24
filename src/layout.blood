@@ -1,0 +1,39 @@
+namespace bloody
+
+// Albero di split interni all'editor. Leaf = vista su un buffer.
+// Contratto di Fase 0: la slice D implementa crea/chiudi/focus/resize.
+
+@derive(Copy, Eq)
+pub enum Dir { Horizontal, Vertical }
+
+@derive(Copy, Eq)
+pub enum Node {
+    Leaf(u64)
+    Split { dir: Dir, first: u64, second: u64, ratio: u64 }
+}
+
+pub struct LayoutTree {
+    pub nodes: Vec<Node>
+    pub root: Option<u64>
+    pub focus: u64
+    pub next_id: u64
+}
+
+pub fn LayoutTree.single() -> LayoutTree {
+    LayoutTree { nodes: [Node.Leaf(0)], root: .Some(0), focus: 0, next_id: 1 }
+}
+
+pub fn LayoutTree.leaf_count(t: LayoutTree) -> u64 {
+    let n: u64 = 0
+    for node in t.nodes {
+        if node is .Leaf(_) { n += 1 }
+    }
+    n
+}
+
+test "single layout has one leaf focused" {
+    let t = LayoutTree.single()
+    assert t.leaf_count() == 1
+    assert t.focus == 0
+    assert t.root is .Some(_)
+}
