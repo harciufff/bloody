@@ -21,6 +21,7 @@ pub struct App {
     pub lsp_name: str = ""
     pub diag_errors: u64 = 0
     pub diag_warnings: u64 = 0
+    pub body_area: batatui.Rect = batatui.Rect {}
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
@@ -69,6 +70,8 @@ pub fn App.new_file(mut app: App) {
 
 pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let name = app.editor.buffer.name()
+    app.editor.has_file = false
+    app.editor.buffer = Buffer.empty()
     app.buffers.remove(name)
     let out: Vec<str> = []
     for n in app.buffer_names {
@@ -115,7 +118,8 @@ pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
         let name = app.editor.buffer.name()
         app.buffers.insert(name, app.editor.buffer.clone())
     } else {
-        app.editor.message = "E: scrittura fallita"
+        let has_path = app.editor.buffer.path is .Some(_)
+        app.editor.message = if has_path { "E: scrittura fallita" } else { "E: nessun percorso (usa :w file)" }
     }
 }
 
@@ -134,7 +138,15 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
     app.editor.overlay = .None
-    if cmd == "q" || cmd == "q!" || cmd == "qa" || cmd == "qa!" { app.quit = true; return }
+    if cmd == "q" {
+        if app.editor.buffer.dirty && app.editor.has_file {
+            app.editor.message = "E: modifiche non salvate (usa :q!)"
+            return
+        }
+        app.quit = true
+        return
+    }
+    if cmd == "q!" || cmd == "qa" || cmd == "qa!" { app.quit = true; return }
     if cmd == "w" { App.save_file(mut app); return }
     if cmd == "wq" || cmd == "wq!" {
         App.save_file(mut app)
@@ -172,8 +184,16 @@ pub fn App.sync_clipboard(mut app: App) needs { std.sys.Stdio, std.sys.Process }
 }
 
 pub fn App.apply_paste(mut app: App, text: str) {
-    if app.editor.mode is .Insert {
-        Buffer.insert_text(mut app.editor.buffer, text)
+    if !(app.editor.mode is .Insert) {
+        app.editor.message = "paste: entra in Insert (i) per incollare"
+        return
+    }
+    let segments = text.split("\n")
+    for i in 0..segments.len() {
+        if i > 0 { Buffer.insert_newline(mut app.editor.buffer) }
+        let raw = segments[i].clone()
+        let seg = if raw.ends_with("\r") { raw[0..raw.len()-1].clone() } else { raw }
+        if !seg.is_empty() { Buffer.insert_text(mut app.editor.buffer, seg) }
     }
 }
 
@@ -186,11 +206,13 @@ pub fn App.handle_visual_op(mut app: App, key: str) {
             app.editor.mode = .Normal
         }
         "d" | "x" => {
+            Editor.push_undo(mut app.editor)
             let cur = Buffer.primary_cursor(app.editor.buffer)
             Buffer.delete_range(mut app.editor.buffer, anchor, cur)
             app.editor.mode = .Normal
         }
         "c" => {
+            Editor.push_undo(mut app.editor)
             let cur = Buffer.primary_cursor(app.editor.buffer)
             Buffer.delete_range(mut app.editor.buffer, anchor, cur)
             app.editor.mode = .Insert
@@ -222,17 +244,16 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         }
         if key == "\x7f" {
             if app.query.len() > 0 {
-                let q = app.query.clone()
-                app.query = q[0..q.len()-1].clone()
+                app.query = drop_last_grapheme(app.query.clone())
                 App.refresh_picker(mut app)
             }
             return
         }
-        if key == "\x1b[B" || key == "\x0e" || key == "j" {
+        if key == "\x1b[B" || key == "\x0e" {
             app.pick_index = picker_move(app.pick_index, 1, app.results.len())
             return
         }
-        if key == "\x1b[A" || key == "\x10" || key == "k" {
+        if key == "\x1b[A" || key == "\x10" {
             app.pick_index = picker_move(app.pick_index, -1, app.results.len())
             return
         }
@@ -254,12 +275,11 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         }
         if key == "\x7f" {
             if app.cmdline.len() > 0 {
-                let c = app.cmdline.clone()
-                app.cmdline = c[0..c.len()-1].clone()
+                app.cmdline = drop_last_grapheme(app.cmdline.clone())
             }
             return
         }
-        if key.len() == 1 && key.byte(0) >= 32 { app.cmdline.push(key.clone()) }
+        if key.len() > 0 && key.byte(0) >= 32 { app.cmdline.push(key.clone()) }
         return
     }
     if app.editor.overlay is .Dashboard {
@@ -273,7 +293,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
                 if p is .Some(path) { App.open(mut app, path) }
             }
             .Finder => App.open_picker(mut app)
-            .OpenFile => {
+            .Cmdline => {
                 app.editor.overlay = .Cmdline
                 app.cmdline = ""
             }
@@ -325,6 +345,12 @@ pub fn App.handle_ctrl_w(mut app: App, key: str) {
             app.layout = LayoutTree.single()
             app.views.clear()
         }
+        "h" => { let _ = app.layout.focus_dir(app.body_area, .Left) }
+        "j" => { let _ = app.layout.focus_dir(app.body_area, .Down) }
+        "k" => { let _ = app.layout.focus_dir(app.body_area, .Up) }
+        "l" => { let _ = app.layout.focus_dir(app.body_area, .Right) }
+        "+" => { let _ = app.layout.resize(5) }
+        "-" => { let _ = app.layout.resize(-5) }
         _ => {}
     }
 }
@@ -340,14 +366,20 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     frame.buffer.paint(area, theme.base())
     let rows = batatui.split(area, .Vertical, [.Min(0), .Length(1), .Length(1)], 0)
     let body = rows[0]
+    app.body_area = body
 
     let spans_cache: Vec<Vec<batatui.Span>> = highlight_buffer(app.editor.buffer)
     let panes = app.layout.rects(body)
     for pane in panes {
+        let sel: Option<Selection> = if app.editor.mode is .Visual {
+            .Some(Selection.linear(app.editor.anchor, Buffer.primary_cursor(app.editor.buffer)))
+        } else if app.editor.mode is .VisualBlock {
+            .Some(Selection.block(app.editor.anchor, Buffer.primary_cursor(app.editor.buffer)))
+        } else { .None }
         let highlighted = BufferView {
             lines: app.editor.buffer.lines.clone()
             cursors: app.editor.buffer.cursors.clone()
-            selection: .None
+            selection: sel
             mode: app.editor.mode
             spans: spans_cache.clone()
         }
@@ -432,6 +464,13 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
     }
 }
 
+priv fn drop_last_grapheme(s: str) -> str {
+    if s.len() == 0 { return "" }
+    let i = s.len() - 1
+    while i > 0 && !s.is_char_boundary(i) { i -= 1 }
+    s[0..i].clone()
+}
+
 priv fn min_u(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
 // --- terminal loop ---
@@ -485,8 +524,24 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
     let (started, lsp_name) = start_session_for(app)
     app.lsp_name = lsp_name
     let lsp = started
+    let lsp_path = app.editor.buffer.name()
+    let last_text = Buffer.text(app.editor.buffer)
     loop {
         if app.quit { break }
+        let cur_name = app.editor.buffer.name()
+        if cur_name != lsp_path {
+            let old = std.mem.take(mut lsp)
+            match old { .Some(s0) => Session.stop(move s0), .None => {} }
+            let (restarted, new_name) = start_session_for(app)
+            app.lsp_name = new_name
+            app.diag_errors = 0
+            app.diag_warnings = 0
+            let prev = std.mem.replace(mut lsp, restarted)
+            match prev { .Some(x) => Session.stop(move x), .None => {} }
+            lsp_path = cur_name
+            last_text = Buffer.text(app.editor.buffer)
+            redraw = true
+        }
         let current = try { std.sys.Tty.winsize(fd)? } catch { _ => break }
         let next = batatui.rect(0, 0, current.cols.to_u64(), current.rows.to_u64())
         if screen != next {
@@ -514,11 +569,11 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
             }
             .None => {}
         }
-        let events = try { read_events(120)? } catch { _ => break }
+        let events = try { read_events(120)? } catch { _ => { app.quit = true; break } }
         for ev in events {
             if app.quit { break }
             if ev is .Key(k) {
-                if k == "\x03" || k == "\x04" { break }
+                if k == "\x03" || k == "\x04" { app.quit = true; break }
                 App.handle_key(mut app, k)
                 redraw = true
             } else if ev is .Paste(text) {

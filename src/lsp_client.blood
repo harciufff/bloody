@@ -25,7 +25,7 @@ pub struct Range {
 @derive(std.Json, std.Eq, std.Show)
 pub struct Diagnostic {
     pub range: Range
-    pub severity: u64
+    pub severity: u64 = 3
     pub message: str
 }
 
@@ -152,6 +152,12 @@ pub fn did_change_frame(uri: str, version: i64, text: str) -> str fails { jsonrp
     let j_text: str = std.json.encode<str>(text)
     let params: str = "{\"textDocument\":{\"uri\":${j_uri},\"version\":${version}},\"contentChanges\":[{\"text\":${j_text}}]}"
     let note: jsonrpc.Notification = jsonrpc.Notification.with_params_raw("textDocument/didChange", move params)?
+    let body: str = jsonrpc.encode_notification(note)?
+    encode_frame(body)
+}
+
+pub fn initialized_frame() -> str fails { jsonrpc.Error } {
+    let note: jsonrpc.Notification = jsonrpc.Notification.with_params_raw("initialized", "{}")?
     let body: str = jsonrpc.encode_notification(note)?
     encode_frame(body)
 }

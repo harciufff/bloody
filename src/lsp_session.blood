@@ -19,6 +19,8 @@ pub struct Session {
     pub errors: u64
     pub warnings: u64
     pub ready: bool
+    pub pending_open: str = ""
+    pub sent_ready: bool = false
 }
 
 pub fn config_path() -> str needs { std.sys.Env } {
@@ -82,10 +84,8 @@ pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> 
     cmd.args = spec.args
     let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())? } catch { _ => return .None }
     let ib: Vec<u8> = std.bytes.of_str(init)
-    let ob: Vec<u8> = std.bytes.of_str(opened)
     let ok = try {
         child.write_all(ib)?
-        child.write_all(ob)?
         1u64
     } catch { _ => 0u64 }
     if ok == 0 {
@@ -101,6 +101,8 @@ pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> 
         errors: 0
         warnings: 0
         ready: true
+        pending_open: opened
+        sent_ready: false
     })
 }
 
@@ -130,6 +132,17 @@ pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
         match frame {
             .Some(f) => {
                 s.buf = s.buf[f.consumed..s.buf.len()].clone()
+                if !s.sent_ready {
+                    s.sent_ready = true
+                    let ready = try { initialized_frame()? } catch { _ => "" }
+                    let pend = s.pending_open.clone()
+                    s.pending_open = ""
+                    let payload = "${ready}${pend}"
+                    if !payload.is_empty() {
+                        let pb: Vec<u8> = std.bytes.of_str(payload)
+                        let _ = try { s.child.write_all(pb)?; 1u64 } catch { _ => 0u64 }
+                    }
+                }
                 let maybe = parse_diagnostics(f.body)
                 match maybe {
                     .Some(report) => {

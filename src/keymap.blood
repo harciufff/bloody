@@ -88,8 +88,12 @@ pub fn label_for(cmd: Command) -> str {
 }
 
 pub fn command_for(key: str) -> Command {
+    command_for_area("dashboard", key)
+}
+
+pub fn command_for_area(area: str, key: str) -> Command {
     for b in bindings() {
-        if b.area == "dashboard" && b.keys == key { return b.cmd }
+        if b.area == area && b.keys == key { return b.cmd }
     }
     .Nothing
 }

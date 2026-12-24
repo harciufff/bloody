@@ -152,3 +152,17 @@ test "core buffer add cursor above" {
     Buffer.insert_text(mut b, "Z")
     assert Buffer.text(b) == "Zaa\nZbb"
 }
+
+test "utf8 cursor moves and deletes by grapheme boundary" {
+    let b = Buffer.from_text(.Some("u.txt"), "èx")
+    Buffer.apply_motion(mut b, .Right)
+    assert b.cursors[0].col == 2
+    Buffer.apply_motion(mut b, .Left)
+    assert b.cursors[0].col == 0
+    Buffer.delete_char(mut b)
+    assert b.lines[0] == "x"
+    let c = Buffer.from_text(.Some("u.txt"), "aè")
+    Buffer.set_cursor(mut c, 0, 3)
+    Buffer.backspace(mut c)
+    assert c.lines[0] == "a"
+}

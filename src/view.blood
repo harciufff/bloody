@@ -93,7 +93,7 @@ priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: 
             let e = if row_before(sel.start, sel.end) { sel.end } else { sel.start }
             if i >= s.row && i <= e.row {
                 let c0 = if i == s.row { s.col } else { 0 }
-                let c1 = if i == e.row { e.col + 1 } else { text_w }
+                let c1 = if i == e.row { e.col } else { text_w }
                 let span = min_u64(text_w, c1)
                 if c0 < span {
                     b.paint(batatui.rect(text_x + c0, y, span - c0, 1), theme.selected())

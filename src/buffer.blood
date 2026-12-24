@@ -68,6 +68,17 @@ pub fn Buffer.cursor_count(b: Buffer) -> u64 { b.cursors.len() }
 
 // --- helpers ---
 
+priv fn next_char(line: str, col: u64) -> u64 {
+    std.text.next_grapheme(line, col)
+}
+
+priv fn prev_char(line: str, col: u64) -> u64 {
+    if col == 0 { return 0 }
+    let i = col - 1
+    while i > 0 && !line.is_char_boundary(i) { i -= 1 }
+    i
+}
+
 priv fn core_min_u64(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
 priv fn cursor_lt(a: Cursor, b: Cursor) -> bool {
@@ -101,7 +112,7 @@ pub fn Buffer.motion_target(b: Buffer, raw: Cursor, m: Motion) -> Cursor {
     let len = line.len()
     match m {
         .Left => {
-            if col > 0 { Cursor { row: row, col: col - 1 } }
+            if col > 0 { Cursor { row: row, col: prev_char(line, col) } }
             else if row > 0 {
                 let pr = row - 1
                 let plen = b.lines[pr].len()
@@ -109,22 +120,24 @@ pub fn Buffer.motion_target(b: Buffer, raw: Cursor, m: Motion) -> Cursor {
             } else { Cursor { row: 0, col: 0 } }
         }
         .Right => {
-            if col < len { Cursor { row: row, col: col + 1 } }
+            if col < len { Cursor { row: row, col: next_char(line, col) } }
             else if row + 1 < b.lines.len() { Cursor { row: row + 1, col: 0 } }
             else { Cursor { row: row, col: col } }
         }
         .Up => {
             if row > 0 {
                 let nr = row - 1
-                let nlen = b.lines[nr].len()
-                Cursor { row: nr, col: core_min_u64(col, nlen) }
+                let nline = b.lines[nr].clone()
+                let nlen = nline.len()
+                Cursor { row: nr, col: nline.floor_char_boundary(core_min_u64(col, nlen)) }
             } else { c }
         }
         .Down => {
             if row + 1 < b.lines.len() {
                 let nr = row + 1
-                let nlen = b.lines[nr].len()
-                Cursor { row: nr, col: core_min_u64(col, nlen) }
+                let nline = b.lines[nr].clone()
+                let nlen = nline.len()
+                Cursor { row: nr, col: nline.floor_char_boundary(core_min_u64(col, nlen)) }
             } else { c }
         }
         .WordNext => word_next(b, c)
@@ -339,10 +352,11 @@ pub fn Buffer.backspace(mut b: Buffer) {
         let col = c.col
         if col > 0 {
             let line = b.lines[row].clone()
-            let before = line[0..col - 1].clone()
+            let pv = prev_char(line, col)
+            let before = line[0..pv].clone()
             let after = line[col..line.len()].clone()
             b.lines[row] = "${before}${after}"
-            b.cursors[i] = Cursor { row: row, col: col - 1 }
+            b.cursors[i] = Cursor { row: row, col: pv }
             b.dirty = true
         } else if row > 0 {
             let prev = b.lines[row - 1].clone()
@@ -382,8 +396,9 @@ pub fn Buffer.delete_char(mut b: Buffer) {
         b.cursors[i] = c
         let line = b.lines[c.row].clone()
         if c.col < line.len() {
+            let nx = next_char(line, c.col)
             let before = line[0..c.col].clone()
-            let after = line[c.col + 1..line.len()].clone()
+            let after = line[nx..line.len()].clone()
             b.lines[c.row] = "${before}${after}"
             b.dirty = true
         }

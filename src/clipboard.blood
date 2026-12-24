@@ -112,7 +112,7 @@ priv fn paste_system() -> Option<(str, str)> needs { std.sys.Process } {
     for spec in paste_commands() {
         let name = spec.program.clone()
         let got = paste_from(spec.program, spec.args.clone())
-        if got is .Some(text) { return .Some((text, name)) }
+        if got is .Some(text) { if !text.is_empty() { return .Some((text, name)) } }
     }
     .None
 }
@@ -142,6 +142,7 @@ pub fn Clipboard.yank(mut c: Clipboard, text: str) -> bool needs { std.sys.Stdio
 pub fn Clipboard.paste(mut c: Clipboard) -> str needs { std.sys.Process } {
     let got = paste_system()
     if got is .Some(pair) {
+        if pair.0.is_empty() { c.backend = "internal"; c.last_ok = c.register.len() > 0; return c.register.clone() }
         c.register = pair.0.clone()
         c.backend = pair.1
         c.last_ok = true
