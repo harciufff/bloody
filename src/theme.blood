@@ -36,3 +36,33 @@ pub fn selected() -> batatui.Style {
 pub fn border() -> batatui.Style {
     batatui.Style { fg: .Rgb(128, 24, 24), bg: .Rgb(0, 0, 0) }
 }
+
+// --- superfici di editing ---
+
+pub fn line_number() -> batatui.Style {
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(0, 0, 0) }
+}
+
+pub fn line_number_current() -> batatui.Style {
+    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(0, 0, 0), add: batatui.BOLD }
+}
+
+pub fn current_line() -> batatui.Style {
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(16, 16, 16) }
+}
+
+pub fn cursor() -> batatui.Style {
+    batatui.Style { fg: .Rgb(0, 0, 0), bg: .Rgb(229, 41, 41), add: batatui.BOLD }
+}
+
+pub fn cursor_secondary() -> batatui.Style {
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(128, 24, 24), add: batatui.BOLD }
+}
+
+pub fn statusline() -> batatui.Style {
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(16, 16, 16), add: batatui.BOLD }
+}
+
+pub fn cmdline() -> batatui.Style {
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(0, 0, 0) }
+}

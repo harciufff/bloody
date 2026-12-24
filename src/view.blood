@@ -1,0 +1,168 @@
+namespace bloody
+
+// Vista buffer: StatefulWidget custom, solo rendering.
+// Numeri di riga relativi sempre attivi (riga corrente = numero assoluto),
+// cursore, selezione lineare/rettangolare, cursori multipli, scrolloff.
+
+@derive(Copy, Eq)
+pub enum SelectKind { Linear, Block }
+
+@derive(Copy, Eq)
+pub struct Selection {
+    pub start: Cursor
+    pub end: Cursor
+    pub kind: SelectKind
+}
+
+pub fn Selection.linear(start: Cursor, end: Cursor) -> Selection {
+    Selection { start: start, end: end, kind: .Linear }
+}
+
+pub fn Selection.block(start: Cursor, end: Cursor) -> Selection {
+    Selection { start: start, end: end, kind: .Block }
+}
+
+@derive(Copy)
+pub struct ViewState {
+    pub scroll: u64 = 0
+    pub scrolloff: u64 = 3
+}
+
+pub fn ViewState.new() -> ViewState {
+    ViewState { scroll: 0, scrolloff: 3 }
+}
+
+pub struct BufferView {
+    pub lines: Vec<str>
+    pub cursors: Vec<Cursor>
+    pub selection: Option<Selection>
+    pub mode: Mode
+}
+
+pub fn BufferView.from_buffer(b: Buffer, mode: Mode) -> BufferView {
+    BufferView {
+        lines: b.lines.clone()
+        cursors: b.cursors.clone()
+        selection: .None
+        mode: mode
+    }
+}
+
+priv fn digits(n: u64) -> u64 {
+    let d: u64 = 1
+    let v = n
+    while v >= 10 {
+        v = v / 10
+        d += 1
+    }
+    d
+}
+
+priv fn min_u64(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+priv fn abs_diff(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+priv fn pad_left(s: str, width: u64) -> str {
+    if s.len() >= width { return s.clone() }
+    let out = ""
+    for _ in 0..(width - s.len()) { out.push(" ") }
+    out.push(s)
+    out
+}
+
+priv fn row_before(a: Cursor, b: Cursor) -> bool {
+    if a.row != b.row { a.row < b.row } else { a.col <= b.col }
+}
+
+priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: batatui.Buffer, y: u64) {
+    if w.selection is .Some(sel) {
+        if sel.kind is .Block {
+            let r0 = min_u64(sel.start.row, sel.end.row)
+            let r1 = if sel.start.row > sel.end.row { sel.start.row } else { sel.end.row }
+            let c0 = min_u64(sel.start.col, sel.end.col)
+            let c1 = if sel.start.col > sel.end.col { sel.start.col } else { sel.end.col }
+            if i >= r0 && i <= r1 {
+                let span = min_u64(text_w, c1 + 1)
+                if c0 < span {
+                    b.paint(batatui.rect(text_x + c0, y, span - c0, 1), theme.selected())
+                }
+            }
+        } else {
+            let s = if row_before(sel.start, sel.end) { sel.start } else { sel.end }
+            let e = if row_before(sel.start, sel.end) { sel.end } else { sel.start }
+            if i >= s.row && i <= e.row {
+                let c0 = if i == s.row { s.col } else { 0 }
+                let c1 = if i == e.row { e.col + 1 } else { text_w }
+                let span = min_u64(text_w, c1)
+                if c0 < span {
+                    b.paint(batatui.rect(text_x + c0, y, span - c0, 1), theme.selected())
+                }
+            }
+        }
+    }
+}
+
+impl batatui.StatefulWidget<ViewState> for BufferView {
+    fn draw_stateful(w: Self, area: batatui.Rect, mut b: batatui.Buffer, mut state: ViewState) {
+        if area.empty() { return }
+        b.paint(area, theme.base())
+        if w.cursors.is_empty() || w.lines.is_empty() { return }
+        let total = w.lines.len()
+        let h = area.h
+        let primary = w.cursors[0]
+        let row = min_u64(primary.row, total - 1)
+        let max_off = if h > 1 { h / 2 } else { 0 }
+        let off = min_u64(state.scrolloff, max_off)
+        let top = state.scroll
+        if h >= total {
+            top = 0
+        } else {
+            if row < top + off {
+                top = if row > off { row - off } else { 0 }
+            }
+            if row + off >= top + h {
+                let want = row + off + 1
+                top = if want > h { want - h } else { 0 }
+            }
+            let max_top = total - h
+            top = min_u64(top, max_top)
+        }
+        state.scroll = top
+
+        let num_w = if digits(total) + 1 > 3 { digits(total) + 1 } else { 3 }
+        let text_x = area.x + min_u64(num_w + 1, area.w)
+        let text_w = if area.w > num_w + 1 { area.w - num_w - 1 } else { 0 }
+
+        for disp in 0..h {
+            let i = top + disp
+            if i >= total { break }
+            let r = area.row(disp)
+            let y = r.y
+            let row_style = if i == primary.row { theme.current_line() } else { theme.base() }
+            b.paint(r, row_style)
+
+            let num = if i == primary.row { "${i + 1}" } else { "${abs_diff(i, primary.row)}" }
+            let num_style = if i == primary.row { theme.line_number_current() } else { theme.line_number() }
+            let gutter_w = min_u64(num_w, r.w)
+            let _ = b.write(batatui.rect(r.x, y, gutter_w, 1), pad_left(num, num_w), num_style)
+
+            if text_w > 0 {
+                let line = w.lines[i].clone()
+                let _ = b.write(batatui.rect(text_x, y, text_w, 1), line, row_style)
+                apply_selection(w, i, text_x, text_w, mut b, y)
+            }
+        }
+
+        // Cursori multipli sopra testo e selezione.
+        for ci in 0..w.cursors.len() {
+            let c = w.cursors[ci]
+            if c.row < top || c.row >= top + h { continue }
+            let disp = c.row - top
+            let y = area.y + disp
+            if text_w == 0 { continue }
+            let col = if c.col < text_w { c.col } else if text_w > 0 { text_w - 1 } else { 0 }
+            let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
+            b.paint(batatui.rect(text_x + col, y, 1, 1), st)
+        }
+    }
+}
