@@ -247,10 +247,10 @@ priv fn handle_normal(mut e: Editor, key: str) {
         return
     }
     match key {
-        "h" => Buffer.apply_motion(mut e.buffer, .Left)
-        "l" => Buffer.apply_motion(mut e.buffer, .Right)
-        "k" => Buffer.apply_motion(mut e.buffer, .Up)
-        "j" => Buffer.apply_motion(mut e.buffer, .Down)
+        "h" | "\x1b[D" => Buffer.apply_motion(mut e.buffer, .Left)
+        "l" | "\x1b[C" => Buffer.apply_motion(mut e.buffer, .Right)
+        "k" | "\x1b[A" => Buffer.apply_motion(mut e.buffer, .Up)
+        "j" | "\x1b[B" => Buffer.apply_motion(mut e.buffer, .Down)
         "w" => Buffer.apply_motion(mut e.buffer, .WordNext)
         "b" => Buffer.apply_motion(mut e.buffer, .WordBack)
         "e" => Buffer.apply_motion(mut e.buffer, .WordEnd)
@@ -359,7 +359,15 @@ priv fn handle_visual(mut e: Editor, key: str) {
     }
     match motion_for(key) {
         .Some(m) => Buffer.apply_motion(mut e.buffer, m)
-        .None => {}
+        .None => {
+            match key {
+                "\x1b[D" => Buffer.apply_motion(mut e.buffer, .Left)
+                "\x1b[C" => Buffer.apply_motion(mut e.buffer, .Right)
+                "\x1b[A" => Buffer.apply_motion(mut e.buffer, .Up)
+                "\x1b[B" => Buffer.apply_motion(mut e.buffer, .Down)
+                _ => {}
+            }
+        }
     }
 }
 

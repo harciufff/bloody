@@ -65,7 +65,7 @@ pub fn App.new_file(mut app: App) {
     app.editor.overlay = .None
     app.editor.mode = .Insert
     app.view = ViewState.new()
-    app.editor.message = "nuovo file"
+    app.editor.message = "new file"
 }
 
 pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
@@ -92,7 +92,7 @@ pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
 pub fn App.cycle_buffer(mut app: App, delta: i64) needs { std.sys.Env, std.sys.Fs } {
     App.flush_current(mut app)
     let n = app.buffer_names.len()
-    if n <= 1 { app.editor.message = "un solo buffer"; return }
+    if n <= 1 { app.editor.message = "only one buffer"; return }
     let cur = app.editor.buffer.name()
     let idx = app.buffer_names.index_of(cur) ?? 0
     let next = picker_move(idx, delta, n)
@@ -114,12 +114,12 @@ pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
     }
     if res {
         app.editor.buffer.dirty = false
-        app.editor.message = "scritto"
+        app.editor.message = "written"
         let name = app.editor.buffer.name()
         app.buffers.insert(name, app.editor.buffer.clone())
     } else {
         let has_path = app.editor.buffer.path is .Some(_)
-        app.editor.message = if has_path { "E: scrittura fallita" } else { "E: nessun percorso (usa :w file)" }
+        app.editor.message = if has_path { "E: write failed" } else { "E: no path (use :w file)" }
     }
 }
 
@@ -140,7 +140,7 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     app.editor.overlay = .None
     if cmd == "q" {
         if app.editor.buffer.dirty && app.editor.has_file {
-            app.editor.message = "E: modifiche non salvate (usa :q!)"
+            app.editor.message = "E: unsaved changes (use :q!)"
             return
         }
         app.quit = true
@@ -158,18 +158,18 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     if cmd == "bprev" { App.cycle_buffer(mut app, -1); return }
     if cmd.starts_with("w ") {
         let path = cmd[2..cmd.len()].trim().clone()
-        if path.is_empty() { app.editor.message = "E: percorso mancante"; return }
+        if path.is_empty() { app.editor.message = "E: missing path"; return }
         app.editor.buffer.path = .Some(path)
         App.save_file(mut app)
         return
     }
     if cmd.starts_with("e ") {
         let path = cmd[2..cmd.len()].trim().clone()
-        if path.is_empty() { app.editor.message = "E: percorso mancante"; return }
+        if path.is_empty() { app.editor.message = "E: missing path"; return }
         App.open(mut app, path)
         return
     }
-    app.editor.message = "E: comando sconosciuto: $cmd"
+    app.editor.message = "E: unknown command: $cmd"
 }
 
 // --- input ---
@@ -185,7 +185,7 @@ pub fn App.sync_clipboard(mut app: App) needs { std.sys.Stdio, std.sys.Process }
 
 pub fn App.apply_paste(mut app: App, text: str) {
     if !(app.editor.mode is .Insert) {
-        app.editor.message = "paste: entra in Insert (i) per incollare"
+        app.editor.message = "paste: enter Insert (i) to paste"
         return
     }
     let segments = text.split("\n")
@@ -326,19 +326,19 @@ pub fn App.handle_ctrl_w(mut app: App, key: str) {
         "s" => {
             let id = app.layout.create(.Horizontal)
             app.views.insert(id, ViewState.new())
-            app.editor.message = "split orizzontale"
+            app.editor.message = "horizontal split"
         }
         "v" => {
             let id = app.layout.create(.Vertical)
             app.views.insert(id, ViewState.new())
-            app.editor.message = "split verticale"
+            app.editor.message = "vertical split"
         }
         "c" => {
             if app.layout.close() {
                 let f = app.layout.focus
-                app.editor.message = "pane chiuso"
+                app.editor.message = "pane closed"
             } else {
-                app.editor.message = "ultimo pane"
+                app.editor.message = "last pane"
             }
         }
         "o" => {

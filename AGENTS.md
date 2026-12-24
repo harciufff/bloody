@@ -37,7 +37,7 @@ Prima di usare qualsiasi simbolo Blood/batatui: `blood guide <topic>`,
 Must-have:
 - Modal editing: Normal, Insert, Visual, Visual-Block. Niente altri modi.
 - Buffer: open/close/switch (`:e :w :q :bd :bnext :bprev`), dirty flag, undo/redo base.
-- Motion/operatori minimi documentati in `docs/KEYMAP.md` (hjkl, w/b/e, gg/G, 0/$,
+- Motion/operatori minimi documentati in `docs/KEYMAP.md` (hjkl e frecce, w/b/e, gg/G, 0/$,
   i/a/A/I/o/O, x, dd/yy/cc e operatori con motion, p/P, u/Ctrl-R, v, Ctrl-V).
   La keymap in docs è il contratto: ogni tasto dichiarato ha un test.
 - Multi-cursor: aggiungi sopra/sotto (Ctrl-N/Ctrl-X), edita su tutti i cursori, Esc pulisce.

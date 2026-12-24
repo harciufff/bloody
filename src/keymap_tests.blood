@@ -8,8 +8,8 @@ test "every declared keymap binding round-trips" {
         if b.area == "dashboard" { assert command_for(b.keys) == b.cmd }
     }
     assert dashboard_bindings().len() >= 5
-    assert label_for(.Left) == "sinistra"
-    assert label_for(.YankLine) == "yank riga"
+    assert label_for(.Left) == "left"
+    assert label_for(.YankLine) == "yank line"
 }
 
 test "keymap covers docs contract keys" {
