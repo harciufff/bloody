@@ -33,7 +33,7 @@ pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
 pub fn App.flush_current(mut app: App) {
     if !app.editor.has_file { return }
     let name = app.editor.buffer.name()
-    if name == "[nuovo]" || name.is_empty() { return }
+    if name == "[new]" || name.is_empty() { return }
     if !app.buffer_names.contains(name) { app.buffer_names.push(name.clone()) }
     app.buffers.insert(name, app.editor.buffer.clone())
 }
@@ -439,7 +439,7 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
     let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
     frame.buffer.paint(box_area, theme.base())
     let block = batatui.Block {
-        title: " apri file "
+        title: " open file "
         kind: .Rounded
         border_style: theme.border()
         title_style: theme.accent()

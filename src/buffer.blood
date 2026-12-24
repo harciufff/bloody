@@ -60,7 +60,7 @@ pub fn Buffer.text(b: Buffer) -> str {
 pub fn Buffer.name(b: Buffer) -> str {
     match b.path {
         .Some(p) => p.clone()
-        .None => "[nuovo]"
+        .None => "[new]"
     }
 }
 
@@ -605,6 +605,6 @@ test "empty buffer has one line" {
     let b = Buffer.empty()
     assert b.lines.len() == 1
     assert b.lines[0] == ""
-    assert b.name() == "[nuovo]"
+    assert b.name() == "[new]"
 }
 
