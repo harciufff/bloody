@@ -1,0 +1,48 @@
+namespace bloody
+
+// Fuzzy finder: walk con .gitignore (pkg/walk) + ranking fuzzy (pkg/fuzzy),
+// piu' helper puri per picker e lista buffer/MRU.
+
+// Percorsi relativi a `root` che matchano `query`, ordinati dal migliore al peggiore.
+// Rispetta .gitignore/.ignore/.rgignore tramite walk.Options default.
+pub fn search(root: str, query: str) -> Vec<str> needs { std.sys.Fs } {
+    let roots: Vec<str> = [root.clone()]
+    let opts: walk.Options = walk.Options.new(roots)
+    let w: walk.Walk = walk.Walk.new(opts)
+    let paths: Vec<str> = Vec.new()
+    loop {
+        match walk.Walk.next(mut w) {
+            .Some(e) => {
+                if e.kind is .File { paths.push(e.rel.clone()) }
+            }
+            .None => break
+        }
+    }
+    rank_paths(paths, query)
+}
+
+// Filtra e ordina una lista di buffer (o percorsi MRU) con la stessa query fuzzy.
+pub fn filter_buffers(buffers: Vec<str>, query: str) -> Vec<str> {
+    rank_paths(buffers, query)
+}
+
+// Muove l'indice del picker di `delta` posizioni con wrap circolare.
+pub fn picker_move(index: u64, delta: i64, len: u64) -> u64 {
+    if len == 0u64 { return 0u64 }
+    let l: i64 = len.to_i64()
+    let i: i64 = index.to_i64()
+    let moved: i64 = (i + delta) % l
+    let wrapped: i64 = if moved < 0i64 { moved + l } else { moved }
+    wrapped.to_u64()
+}
+
+priv fn rank_paths(paths: Vec<str>, query: str) -> Vec<str> {
+    if paths.is_empty() { return Vec.new() }
+    let m: fuzzy.Matcher = fuzzy.Matcher.new(fuzzy.CaseMode.Smart)
+    let ranked: Vec<fuzzy.Ranked> = m.rank_lines(query, paths.view_of(), 0u64, fuzzy.QueryMode.Fuzzy)
+    let out: Vec<str> = Vec.with_capacity(ranked.len())
+    for r in ranked {
+        if paths.get_cloned(r.index) is .Some(p) { out.push(p) }
+    }
+    out
+}
