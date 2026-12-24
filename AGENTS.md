@@ -2,6 +2,8 @@
 
 Editor terminale personale, scritto in Blood (anomalyco/blood), ispirato a
 https://github.com/codersauce/red ma ridotto alle sole funzioni usate davvero.
+Lingua: codice, commenti, messaggi UI, dashboard e docs del prodotto in inglese.
+
 Questo file è normativo: se una regola qui sotto confligge con un'improvvisazione,
 vince questo file. Se una cosa non è verificabile, il risultato è BLOCKED, non un'invenzione.
 
