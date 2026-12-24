@@ -3,8 +3,8 @@ namespace bloody.theme
 // Tema unico "Blood": rosso su nero, grigi per il resto.
 // Nessun colore magico fuori da questo file.
 
-pub fn bg() -> batatui.Color { .Rgb(0, 0, 0) }
-pub fn bg_alt() -> batatui.Color { .Rgb(16, 16, 16) }
+pub fn bg() -> batatui.Color { .Rgb(30, 30, 32) }
+pub fn bg_alt() -> batatui.Color { .Rgb(44, 44, 48) }
 pub fn red() -> batatui.Color { .Rgb(229, 41, 41) }
 pub fn red_dim() -> batatui.Color { .Rgb(128, 24, 24) }
 pub fn fg() -> batatui.Color { .Rgb(225, 225, 225) }
@@ -12,19 +12,19 @@ pub fn gray() -> batatui.Color { .Rgb(130, 130, 130) }
 pub fn gray_dim() -> batatui.Color { .Rgb(70, 70, 70) }
 
 pub fn base() -> batatui.Style {
-    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(30, 30, 32) }
 }
 
 pub fn accent() -> batatui.Style {
-    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(0, 0, 0), add: batatui.BOLD }
+    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(30, 30, 32), add: batatui.BOLD }
 }
 
 pub fn muted() -> batatui.Style {
-    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(30, 30, 32) }
 }
 
 pub fn dim() -> batatui.Style {
-    batatui.Style { fg: .Rgb(70, 70, 70), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(70, 70, 70), bg: .Rgb(30, 30, 32) }
 }
 
 pub fn selected() -> batatui.Style {
@@ -34,17 +34,17 @@ pub fn selected() -> batatui.Style {
 }
 
 pub fn border() -> batatui.Style {
-    batatui.Style { fg: .Rgb(128, 24, 24), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(128, 24, 24), bg: .Rgb(30, 30, 32) }
 }
 
 // --- superfici di editing ---
 
 pub fn line_number() -> batatui.Style {
-    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(30, 30, 32) }
 }
 
 pub fn line_number_current() -> batatui.Style {
-    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(0, 0, 0), add: batatui.BOLD }
+    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(30, 30, 32), add: batatui.BOLD }
 }
 
 pub fn current_line() -> batatui.Style {
@@ -52,7 +52,7 @@ pub fn current_line() -> batatui.Style {
 }
 
 pub fn cursor() -> batatui.Style {
-    batatui.Style { fg: .Rgb(0, 0, 0), bg: .Rgb(229, 41, 41), add: batatui.BOLD }
+    batatui.Style { fg: .Rgb(30, 30, 32), bg: .Rgb(229, 41, 41), add: batatui.BOLD }
 }
 
 pub fn cursor_secondary() -> batatui.Style {
@@ -64,5 +64,5 @@ pub fn statusline() -> batatui.Style {
 }
 
 pub fn cmdline() -> batatui.Style {
-    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(0, 0, 0) }
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(30, 30, 32) }
 }
