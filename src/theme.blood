@@ -33,6 +33,10 @@ pub fn selected() -> batatui.Style {
     }
 }
 
+pub fn cursor_bar() -> batatui.Style {
+    batatui.Style { fg: .Rgb(255, 90, 90), bg: .Rgb(30, 30, 32) }
+}
+
 pub fn border() -> batatui.Style {
     batatui.Style { fg: .Rgb(128, 24, 24), bg: .Rgb(30, 30, 32) }
 }
