@@ -7,6 +7,10 @@ pub struct App {
     pub dash: Dashboard
     pub view: ViewState
     pub quit: bool
+    pub cmdline: str = ""
+    pub query: str = ""
+    pub results: Vec<str> = []
+    pub pick_index: u64 = 0
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
@@ -33,37 +37,122 @@ pub fn App.new_file(mut app: App) {
     app.editor.message = "nuovo file"
 }
 
-pub fn App.insert_text(mut app: App, s: str) {
-    let row = app.editor.buffer.cursors[0].row
-    if row >= app.editor.buffer.lines.len() { return }
-    let line = app.editor.buffer.lines[row].clone()
-    let col = min_u64(app.editor.buffer.cursors[0].col, line.len())
-    app.editor.buffer.lines[row] = "${line[0..col].clone()}$s${line[col..line.len()].clone()}"
-    app.editor.buffer.cursors[0].col = col + s.len()
-    app.editor.buffer.dirty = true
+pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
+    let path = app.editor.buffer.path.clone()
+    let res = match path {
+        .Some(p) => {
+            let bytes: Vec<u8> = std.bytes.of_str(Buffer.text(app.editor.buffer))
+            let ok = try { std.sys.Fs.write(p, bytes)?; 1u64 } catch { _ => 0u64 }
+            ok == 1
+        }
+        .None => false
+    }
+    if res {
+        app.editor.buffer.dirty = false
+        app.editor.message = "scritto"
+    } else {
+        app.editor.message = "E: scrittura fallita"
+    }
 }
 
-pub fn App.newline(mut app: App) {
-    let row = app.editor.buffer.cursors[0].row
-    if row >= app.editor.buffer.lines.len() { return }
-    let line = app.editor.buffer.lines[row].clone()
-    let col = min_u64(app.editor.buffer.cursors[0].col, line.len())
-    let out: Vec<str> = []
-    for i in 0..app.editor.buffer.lines.len() {
-        if i == row {
-            out.push(line[0..col].clone())
-            out.push(line[col..line.len()].clone())
-        } else {
-            out.push(app.editor.buffer.lines[i].clone())
-        }
+pub fn App.refresh_picker(mut app: App) needs { std.sys.Fs } {
+    app.results = search(".", app.query)
+    app.pick_index = 0
+}
+
+pub fn App.open_picker(mut app: App) needs { std.sys.Fs } {
+    app.editor.overlay = .Picker
+    app.query = ""
+    App.refresh_picker(mut app)
+}
+
+pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
+    let cmd = app.cmdline.trim().clone()
+    app.cmdline = ""
+    app.editor.overlay = .None
+    if cmd == "q" { app.quit = true; return }
+    if cmd == "w" { App.save_file(mut app); return }
+    if cmd == "bd" {
+        app.editor.buffer = Buffer.empty()
+        app.editor.has_file = false
+        app.editor.overlay = .Dashboard
+        app.editor.message = ""
+        return
     }
-    app.editor.buffer.lines = move out
-    app.editor.buffer.cursors[0].row = row + 1
-    app.editor.buffer.cursors[0].col = 0
-    app.editor.buffer.dirty = true
+    if cmd == "bnext" || cmd == "bprev" {
+        if app.dash.mru.len() > 1 {
+            let next = if cmd == "bnext" { 1u64 } else { app.dash.mru.len() - 1 }
+            let path = app.dash.mru[next].clone()
+            App.open(mut app, path)
+        } else { app.editor.message = "un solo buffer" }
+        return
+    }
+    if cmd.starts_with("e ") {
+        let path = cmd[2..cmd.len()].trim().clone()
+        if path.is_empty() { app.editor.message = "E: percorso mancante"; return }
+        App.open(mut app, path)
+        return
+    }
+    app.editor.message = "E: comando sconosciuto: $cmd"
 }
 
 pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } {
+    if app.editor.overlay is .Picker {
+        if key == "\x1b" {
+            app.editor.overlay = .None
+            app.results = []
+            app.query = ""
+            return
+        }
+        if key == "\r" || key == "\n" {
+            if app.results.len() > 0 {
+                let path = app.results[app.pick_index].clone()
+                App.open(mut app, path)
+            }
+            return
+        }
+        if key == "\x7f" {
+            if app.query.len() > 0 {
+                let q = app.query.clone()
+                app.query = q[0..q.len()-1].clone()
+                App.refresh_picker(mut app)
+            }
+            return
+        }
+        if key == "\x1b[B" || key == "\x0e" {
+            app.pick_index = picker_move(app.pick_index, 1, app.results.len())
+            return
+        }
+        if key == "\x1b[A" || key == "\x10" {
+            app.pick_index = picker_move(app.pick_index, -1, app.results.len())
+            return
+        }
+        if key.len() == 1 && key.byte(0) >= 32 {
+            app.query.push(key.clone())
+            App.refresh_picker(mut app)
+        }
+        return
+    }
+    if app.editor.overlay is .Cmdline {
+        if key == "\x1b" {
+            app.editor.overlay = .None
+            app.cmdline = ""
+            return
+        }
+        if key == "\r" || key == "\n" {
+            App.run_cmdline(mut app)
+            return
+        }
+        if key == "\x7f" {
+            if app.cmdline.len() > 0 {
+                let c = app.cmdline.clone()
+                app.cmdline = c[0..c.len()-1].clone()
+            }
+            return
+        }
+        if key.len() == 1 && key.byte(0) >= 32 { app.cmdline.push(key.clone()) }
+        return
+    }
     if app.editor.overlay is .Dashboard {
         match command_for(key) {
             .Quit => app.quit = true
@@ -74,61 +163,30 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
                 let p = app.dash.selected_path()
                 if p is .Some(path) { App.open(mut app, path) }
             }
-            .OpenFile => app.editor.message = "usa Ctrl-P per aprire un file"
+            .Finder => App.open_picker(mut app)
+            .OpenFile => {
+                app.editor.overlay = .Cmdline
+                app.cmdline = "e "
+            }
             _ => {}
         }
         return
     }
-    if app.editor.mode is .Insert {
-        if key == "\x1b" { app.editor.mode = .Normal; return }
-        if key == "\r" || key == "\n" { App.newline(mut app); return }
-        if key == "\x7f" {
-            let row = app.editor.buffer.cursors[0].row
-            let col = min_u64(app.editor.buffer.cursors[0].col, app.editor.buffer.lines[row].len())
-            if col > 0 {
-                let line = app.editor.buffer.lines[row].clone()
-                app.editor.buffer.lines[row] = "${line[0..col-1].clone()}${line[col..line.len()].clone()}"
-                app.editor.buffer.cursors[0].col = col - 1
-                app.editor.buffer.dirty = true
-            }
-            return
-        }
-        if key.len() == 1 && key.byte(0) >= 32 { App.insert_text(mut app, key.clone()) }
+    // Buffer aperto: Normal / Insert / Visual.
+    if key == "\x10" { App.open_picker(mut app); return }
+    if key == ":" && app.editor.mode is .Normal {
+        app.editor.overlay = .Cmdline
+        app.cmdline = ""
+        app.editor.message = ""
         return
     }
-    if app.editor.mode is .Visual || app.editor.mode is .VisualBlock {
-        if key == "\x1b" { app.editor.mode = .Normal; app.editor.message = ""; return }
-        if key == "v" { app.editor.mode = .VisualBlock; return }
+    if key == "Z" && app.editor.pending.is_empty() && app.editor.mode is .Normal {
+        App.save_file(mut app)
+        app.quit = true
+        return
     }
-    match key {
-        "i" => app.editor.mode = .Insert
-        "v" => app.editor.mode = .Visual
-        "j" => move_cursor(mut app, 1, 0)
-        "k" => move_cursor(mut app, -1, 0)
-        "h" => move_cursor(mut app, 0, -1)
-        "l" => move_cursor(mut app, 0, 1)
-        "\x1b" => {
-            app.editor.mode = .Normal
-            app.editor.overlay = .Dashboard
-            app.editor.has_file = false
-        }
-        _ => { app.editor.message = "tasto: $key" }
-    }
-}
-
-priv fn move_cursor(mut app: App, dr: i64, dc: i64) {
-    let c = app.editor.buffer.cursors[0]
-    let rows = app.editor.buffer.lines.len()
-    let row = c.row
-    if dr < 0 { if row > 0 { row -= 1 } }
-    else if dr > 0 { if row + 1 < rows { row += 1 } }
-    let max_col = if row < rows { app.editor.buffer.lines[row].len() } else { 0 }
-    let col = c.col
-    if dc < 0 { if col > 0 { col -= 1 } }
-    else if dc > 0 { if col < max_col { col += 1 } }
-    if col > max_col { col = max_col }
-    app.editor.buffer.cursors[0] = Cursor { row: row, col: col }
-    app.editor.message = ""
+    Editor.handle(mut app.editor, key)
+    app.view = ViewState.new()
 }
 
 pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
@@ -145,10 +203,40 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     frame.render_stateful_widget(view_widget, body, mut vs)
     app.view = vs
 
+    if app.editor.overlay is .Picker {
+        let w = min_u64(60, body.w)
+        let h = min_u64(12, body.h)
+        let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
+        frame.buffer.paint(box_area, theme.base())
+        let block = batatui.Block {
+            title: " apri file "
+            kind: .Rounded
+            border_style: theme.border()
+            title_style: theme.accent()
+            style: theme.base()
+        }
+        frame.render_widget(block, box_area)
+        let inner = block.inner(box_area)
+        if inner.h > 0 {
+            let _ = frame.buffer.write(inner.row(0), "> ${app.query}", theme.accent())
+        }
+        for i in 1..inner.h {
+            let idx = app.pick_index + i - 1
+            if app.pick_index > 0 && i > 0 { continue }
+            if idx >= app.results.len() { break }
+            let st = if idx == app.pick_index { theme.selected() } else { theme.base() }
+            let r = inner.row(i)
+            frame.buffer.paint(r, st)
+            let _ = frame.buffer.write(r, " ${app.results[idx]}", st)
+        }
+    }
+
     // Riga separata sopra la status line: cmdline / messaggi.
     if rows[1].h > 0 {
         frame.buffer.paint(rows[1], theme.cmdline())
-        if !app.editor.message.is_empty() {
+        if app.editor.overlay is .Cmdline {
+            let _ = frame.buffer.write(rows[1], ":${app.cmdline}", theme.cmdline())
+        } else if !app.editor.message.is_empty() {
             let _ = frame.buffer.write(rows[1], app.editor.message.clone(), theme.cmdline())
         }
     }
@@ -158,7 +246,6 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         let _ = frame.buffer.write(rows[2], line, theme.statusline())
     }
 }
-
 
 // --- terminal loop ---
 
@@ -221,7 +308,12 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
 // --- headless frame (smoke test) ---
 
 pub fn print_frame(cols: u64, rows: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    print_frame_with(cols, rows, .None)?
+}
+
+pub fn print_frame_with(cols: u64, rows: u64, path: Option<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let app = App.new()
+    if path is .Some(p) { App.open(mut app, p) }
     let area = batatui.rect(0, 0, cols, rows)
     let f = batatui.Terminal {}.frame(area)
     draw_app(mut f, mut app)
@@ -236,14 +328,16 @@ pub fn main() needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
         if args[i] == "--frame" { frame_at = .Some(i) }
     }
     if frame_at is .None {
-        for i in 1..args.len() {
+        for i in 0..args.len() {
             if !args[i].starts_with("-") { file = .Some(args[i].clone()); break }
         }
     }
     if frame_at is .Some(at) {
         let cols = if at+1 < args.len() { std.num.parse_u64(args[at+1]) ?? 80 } else { 80 }
         let rows = if at+2 < args.len() { std.num.parse_u64(args[at+2]) ?? 24 } else { 24 }
-        print_frame(cols, rows)?
+        let fpath: Option<str> = .None
+        if at+3 < args.len() { fpath = .Some(args[at+3].clone()) }
+        print_frame_with(cols, rows, fpath)?
         return
     }
     let app = App.new()

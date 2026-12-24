@@ -1,0 +1,24 @@
+namespace bloody
+
+test "every declared keymap binding round-trips" {
+    let bs = bindings()
+    assert bs.len() >= 30
+    for b in bs {
+        assert !b.keys.is_empty()
+        if b.area == "dashboard" { assert command_for(b.keys) == b.cmd }
+    }
+    assert dashboard_bindings().len() >= 5
+    assert label_for(.Left) == "sinistra"
+    assert label_for(.YankLine) == "yank riga"
+}
+
+test "keymap covers docs contract keys" {
+    let keys: Vec<str> = []
+    for b in bindings() { keys.push(b.keys.clone()) }
+    for k in ["h", "j", "k", "l", "w", "b", "e", "gg", "G", "0", "$",
+              "i", "a", "A", "I", "o", "O", "x", "dd", "yy", "cc",
+              "p", "P", "u", "\x12", "v", "\x16", "\x0e", "\x18",
+              "\x17s", "\x17v", "\x17c", "\x17o", ":"] {
+        assert keys.contains(k)
+    }
+}

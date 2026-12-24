@@ -57,6 +57,7 @@ pub fn load_mru() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
         let p = line.trim().clone()
         if p.is_empty() { continue }
         if out.len() >= MRU_MAX { break }
+        if !(try { std.sys.Fs.exists(p)? } catch { _ => true }) { continue }
         if !out.contains(p) { out.push(p.clone()) }
     }
     out
@@ -127,7 +128,7 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
         frame.render_widget(actions, cols[1])
         let ai = actions.inner(cols[1])
         let lines: Vec<str> = []
-        for b in bindings() {
+        for b in dashboard_bindings() {
             let k = display_key(b.keys)
             let padded = pad_right(k, 4)
             if k.len() >= 4 { lines.push("$padded ${b.label}") }

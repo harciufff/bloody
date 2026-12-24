@@ -5,46 +5,91 @@ namespace bloody
 
 @derive(Copy, Eq)
 pub enum Command {
-    Quit
-    OpenFile
-    NewFile
-    Save
-    Finder
-    Down
-    Up
-    Select
-    Nothing
+    Quit, OpenFile, NewFile, Save, Finder, CloseBuffer, BufferNext, BufferPrev
+    Down, Up, Select, Nothing
+    Left, Right
+    WordNext, WordBack, WordEnd, FileStart, FileEnd, LineStart, LineEnd
+    Insert, Append, AppendEnd, InsertStart, LineBelow, LineAbove
+    DeleteChar, DeleteLine, YankLine, ChangeLine
+    PasteAfter, PasteBefore, Undo, Redo
+    Visual, VisualBlock
+    CursorBelow, CursorAbove
+    SplitH, SplitV, ClosePane, OnlyPane
+    Cmdline
 }
 
 pub struct Binding {
     pub keys: str
     pub cmd: Command
     pub label: str
+    pub area: str = "normal"
 }
 
 pub fn bindings() -> Vec<Binding> {
     [
-        Binding { keys: "q", cmd: .Quit, label: "esci" }
-        Binding { keys: "\x10", cmd: .Finder, label: "fuzzy finder" }
-        Binding { keys: "n", cmd: .NewFile, label: "nuovo file" }
-        Binding { keys: ":e", cmd: .OpenFile, label: "apri file" }
-        Binding { keys: ":w", cmd: .Save, label: "salva" }
+        Binding { keys: "q", cmd: .Quit, label: "esci", area: "dashboard" }
+        Binding { keys: "\x10", cmd: .Finder, label: "fuzzy finder", area: "dashboard" }
+        Binding { keys: "n", cmd: .NewFile, label: "nuovo file", area: "dashboard" }
+        Binding { keys: ":", cmd: .Cmdline, label: "comandi", area: "dashboard" }
+        Binding { keys: "j", cmd: .Down, label: "giu", area: "dashboard" }
+        Binding { keys: "k", cmd: .Up, label: "su", area: "dashboard" }
+        Binding { keys: "\r", cmd: .Select, label: "apri", area: "dashboard" }
+        // Normal
+        Binding { keys: "h", cmd: .Left, label: "sinistra" }
         Binding { keys: "j", cmd: .Down, label: "giu" }
         Binding { keys: "k", cmd: .Up, label: "su" }
-        Binding { keys: "\r", cmd: .Select, label: "apri" }
+        Binding { keys: "l", cmd: .Right, label: "destra" }
+        Binding { keys: "w", cmd: .WordNext, label: "parola avanti" }
+        Binding { keys: "b", cmd: .WordBack, label: "parola indietro" }
+        Binding { keys: "e", cmd: .WordEnd, label: "fine parola" }
+        Binding { keys: "gg", cmd: .FileStart, label: "inizio file" }
+        Binding { keys: "G", cmd: .FileEnd, label: "fine file" }
+        Binding { keys: "0", cmd: .LineStart, label: "inizio riga" }
+        Binding { keys: "$", cmd: .LineEnd, label: "fine riga" }
+        Binding { keys: "i", cmd: .Insert, label: "insert" }
+        Binding { keys: "a", cmd: .Append, label: "append" }
+        Binding { keys: "A", cmd: .AppendEnd, label: "append fine riga" }
+        Binding { keys: "I", cmd: .InsertStart, label: "insert inizio riga" }
+        Binding { keys: "o", cmd: .LineBelow, label: "riga sotto" }
+        Binding { keys: "O", cmd: .LineAbove, label: "riga sopra" }
+        Binding { keys: "x", cmd: .DeleteChar, label: "cancella carattere" }
+        Binding { keys: "dd", cmd: .DeleteLine, label: "cancella riga" }
+        Binding { keys: "yy", cmd: .YankLine, label: "yank riga" }
+        Binding { keys: "cc", cmd: .ChangeLine, label: "cambia riga" }
+        Binding { keys: "p", cmd: .PasteAfter, label: "incolla dopo" }
+        Binding { keys: "P", cmd: .PasteBefore, label: "incolla prima" }
+        Binding { keys: "u", cmd: .Undo, label: "undo" }
+        Binding { keys: "\x12", cmd: .Redo, label: "redo" }
+        Binding { keys: "v", cmd: .Visual, label: "visual" }
+        Binding { keys: "\x16", cmd: .VisualBlock, label: "visual block" }
+        Binding { keys: "\x0e", cmd: .CursorBelow, label: "cursore sotto" }
+        Binding { keys: "\x18", cmd: .CursorAbove, label: "cursore sopra" }
+        Binding { keys: "\x17s", cmd: .SplitH, label: "split orizzontale" }
+        Binding { keys: "\x17v", cmd: .SplitV, label: "split verticale" }
+        Binding { keys: "\x17c", cmd: .ClosePane, label: "chiudi pane" }
+        Binding { keys: "\x17o", cmd: .OnlyPane, label: "solo questo pane" }
+        Binding { keys: ":", cmd: .Cmdline, label: "cmdline" }
     ]
+}
+
+pub fn dashboard_bindings() -> Vec<Binding> {
+    let out: Vec<Binding> = []
+    for b in bindings() {
+        if b.area == "dashboard" { out.push(Binding { keys: b.keys.clone(), cmd: b.cmd, label: b.label.clone(), area: b.area.clone() }) }
+    }
+    out
 }
 
 pub fn label_for(cmd: Command) -> str {
     for b in bindings() {
-        if b.cmd == cmd { return b.label.clone() }
+        if b.cmd == cmd && !b.label.is_empty() { return b.label.clone() }
     }
     ""
 }
 
 pub fn command_for(key: str) -> Command {
     for b in bindings() {
-        if b.keys == key { return b.cmd }
+        if b.area == "dashboard" && b.keys == key { return b.cmd }
     }
     .Nothing
 }
