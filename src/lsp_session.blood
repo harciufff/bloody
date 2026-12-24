@@ -1,0 +1,154 @@
+namespace bloody
+
+// Sessione LSP minimale: config in $XDG_CONFIG_HOME/bloody/lsp.conf
+// (righe "ext=programma [arg...]", es. "md=marksman server"),
+// processo stdio, initialize/didOpen/didChange, diagnostici nel contatore.
+
+pub struct ServerSpec {
+    pub program: str
+    pub args: Vec<str>
+    pub name: str
+}
+
+pub struct Session {
+    pub child: std.sys.IoChild
+    pub name: str
+    pub uri: str
+    pub buf: str
+    pub version: i64
+    pub errors: u64
+    pub warnings: u64
+    pub ready: bool
+}
+
+pub fn config_path() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !xdg.is_empty() { return "$xdg/bloody/lsp.conf" }
+    let home = std.sys.Env.var("HOME") ?? "."
+    "$home/.config/bloody/lsp.conf"
+}
+
+priv fn extension(path: str) -> str {
+    let dot: u64 = path.len()
+    for i in 0..path.len() {
+        if path.byte(path.len() - 1 - i) == 46u8 { dot = path.len() - 1 - i; break }
+    }
+    if dot >= path.len() { return "" }
+    path[dot+1..path.len()].clone()
+}
+
+pub fn find_server(path: str) -> Option<ServerSpec> needs { std.sys.Env, std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(config_path())? } catch { _ => "" }
+    if text.is_empty() { return .None }
+    let ext = extension(path)
+    for raw in text.lines() {
+        let line = raw.trim().clone()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let at = try { line.find("=")? } catch { _ => continue }
+        let key = line[0..at].trim().clone()
+        if key != ext && key != "*" { continue }
+        let rhs = line[at+1..line.len()].trim().clone()
+        if rhs.is_empty() { continue }
+        let parts = rhs.split(" ")
+        if parts.len() == 0 { continue }
+        let program = parts[0].clone()
+        let args: Vec<str> = []
+        for i in 1..parts.len() {
+            let a = parts[i].trim().clone()
+            if !a.is_empty() { args.push(a) }
+        }
+        let name = if program.contains("/") {
+            let segs = program.split("/")
+            if segs.len() > 0 { segs[segs.len()-1].clone() } else { program.clone() }
+        } else { program.clone() }
+        return .Some(ServerSpec { program: move program, args: move args, name: move name })
+    }
+    .None
+}
+
+pub fn path_to_uri(path: str) -> str {
+    if path.starts_with("/") { "file://$path" } else { "file:///${path}" }
+}
+
+pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> Option<Session> needs { std.sys.Process } {
+    let uri = path_to_uri(path)
+    let root = if path.starts_with("/") {
+        let parent = std.path.parent(path) ?? "/"
+        path_to_uri(parent)
+    } else { "file://." }
+    let init = try { initialize_frame(1, root)? } catch { _ => return .None }
+    let opened = try { did_open_frame(uri.clone(), name.clone(), 1, text)? } catch { _ => return .None }
+    let cmd = std.sys.command(spec.program)
+    cmd.args = spec.args
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())? } catch { _ => return .None }
+    let ib: Vec<u8> = std.bytes.of_str(init)
+    let ob: Vec<u8> = std.bytes.of_str(opened)
+    let ok = try {
+        child.write_all(ib)?
+        child.write_all(ob)?
+        1u64
+    } catch { _ => 0u64 }
+    if ok == 0 {
+        let _ = try { child.close()?; 1u64 } catch { _ => 0u64 }
+        return .None
+    }
+    .Some(Session {
+        child: move child
+        name: name.clone()
+        uri: uri
+        buf: ""
+        version: 1
+        errors: 0
+        warnings: 0
+        ready: true
+    })
+}
+
+pub fn Session.change(mut s: Session, text: str) -> bool needs { std.sys.Process } {
+    if !s.ready { return false }
+    let n = s.version + 1
+    let frame = try { did_change_frame(s.uri.clone(), n, text)? } catch { _ => return false }
+    let bytes: Vec<u8> = std.bytes.of_str(frame)
+    let ok = try { s.child.write_all(bytes)?; 1u64 } catch { _ => 0u64 }
+    if ok == 1 { s.version = n; return true }
+    false
+}
+
+pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
+    if !s.ready { return }
+    let got = std.bytes.Bytes.new()
+    loop {
+        let n = try { s.child.read_stdout_within(mut got, 20_000_000u64)? } catch { _ => 0u64 }
+        if n == 0 { break }
+        if got.len() > 4194304 { break }
+    }
+    if got.len() == 0 { return }
+    let chunk = got.to_str() ?? ""
+    s.buf.push(chunk)
+    loop {
+        let frame = decode_frame(s.buf)
+        match frame {
+            .Some(f) => {
+                s.buf = s.buf[f.consumed..s.buf.len()].clone()
+                let maybe = parse_diagnostics(f.body)
+                match maybe {
+                    .Some(report) => {
+                        let (e, w) = count_errors_warnings(report.diagnostics)
+                        s.errors = e
+                        s.warnings = w
+                    }
+                    .None => {}
+                }
+            }
+            .None => break
+        }
+    }
+}
+
+pub fn Session.stop(move s: Session) needs { std.sys.Process } {
+    let _ = try { s.child.close()?; 1u64 } catch { _ => 0u64 }
+}
+
+test "uri helper" {
+    assert path_to_uri("/tmp/a.blood") == "file:///tmp/a.blood"
+}

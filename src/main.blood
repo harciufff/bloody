@@ -1,6 +1,6 @@
 namespace bloody
 
-// Entry: parsing argomenti, loop del terminale, avvio app.
+// Entry: parsing argomenti, loop del terminale, avvio app, integrazione slice.
 
 pub struct App {
     pub editor: Editor
@@ -11,24 +11,54 @@ pub struct App {
     pub query: str = ""
     pub results: Vec<str> = []
     pub pick_index: u64 = 0
+    pub ctrl_w: bool = false
+    pub layout: LayoutTree = LayoutTree.single()
+    pub views: Map<u64, ViewState> = Map.new<u64, ViewState>()
+    pub clipboard: Clipboard = Clipboard.new()
+    pub last_reg: str = ""
+    pub buffers: Map<str, Buffer> = Map.new<str, Buffer>()
+    pub buffer_names: Vec<str> = []
+    pub lsp_name: str = ""
+    pub diag_errors: u64 = 0
+    pub diag_warnings: u64 = 0
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
     App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), view: ViewState.new(), quit: false }
 }
 
+// --- multi-buffer ---
+
+pub fn App.flush_current(mut app: App) {
+    if !app.editor.has_file { return }
+    let name = app.editor.buffer.name()
+    if name == "[nuovo]" || name.is_empty() { return }
+    if !app.buffer_names.contains(name) { app.buffer_names.push(name.clone()) }
+    app.buffers.insert(name, app.editor.buffer.clone())
+}
+
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
-    let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
-    app.editor.buffer = Buffer.from_text(.Some(path.clone()), text)
+    App.flush_current(mut app)
+    let cached = app.buffers.get_cloned(path)
+    let buf = match cached {
+        .Some(b) => b
+        .None => {
+            let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+            Buffer.from_text(.Some(path.clone()), text)
+        }
+    }
+    app.editor.buffer = move buf
     app.editor.has_file = true
     app.editor.overlay = .None
     app.editor.mode = .Normal
+    app.editor.pending = ""
     app.dash.mru = record_mru(path)
     app.view = ViewState.new()
     app.editor.message = ""
 }
 
 pub fn App.new_file(mut app: App) {
+    App.flush_current(mut app)
     app.editor.buffer = Buffer.empty()
     app.editor.has_file = true
     app.editor.overlay = .None
@@ -36,6 +66,38 @@ pub fn App.new_file(mut app: App) {
     app.view = ViewState.new()
     app.editor.message = "nuovo file"
 }
+
+pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
+    let name = app.editor.buffer.name()
+    app.buffers.remove(name)
+    let out: Vec<str> = []
+    for n in app.buffer_names {
+        if n != name { out.push(n.clone()) }
+    }
+    app.buffer_names = move out
+    if app.buffer_names.len() > 0 {
+        let next = app.buffer_names[0].clone()
+        App.open(mut app, next)
+        return
+    }
+    app.editor.buffer = Buffer.empty()
+    app.editor.has_file = false
+    app.editor.overlay = .Dashboard
+    app.editor.message = ""
+}
+
+pub fn App.cycle_buffer(mut app: App, delta: i64) needs { std.sys.Env, std.sys.Fs } {
+    App.flush_current(mut app)
+    let n = app.buffer_names.len()
+    if n <= 1 { app.editor.message = "un solo buffer"; return }
+    let cur = app.editor.buffer.name()
+    let idx = app.buffer_names.index_of(cur) ?? 0
+    let next = picker_move(idx, delta, n)
+    let path = app.buffer_names[next].clone()
+    App.open(mut app, path)
+}
+
+// --- save / cmdline / picker ---
 
 pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
     let path = app.editor.buffer.path.clone()
@@ -50,6 +112,8 @@ pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
     if res {
         app.editor.buffer.dirty = false
         app.editor.message = "scritto"
+        let name = app.editor.buffer.name()
+        app.buffers.insert(name, app.editor.buffer.clone())
     } else {
         app.editor.message = "E: scrittura fallita"
     }
@@ -70,21 +134,21 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
     app.editor.overlay = .None
-    if cmd == "q" { app.quit = true; return }
+    if cmd == "q" || cmd == "q!" || cmd == "qa" || cmd == "qa!" { app.quit = true; return }
     if cmd == "w" { App.save_file(mut app); return }
-    if cmd == "bd" {
-        app.editor.buffer = Buffer.empty()
-        app.editor.has_file = false
-        app.editor.overlay = .Dashboard
-        app.editor.message = ""
+    if cmd == "wq" || cmd == "wq!" {
+        App.save_file(mut app)
+        app.quit = true
         return
     }
-    if cmd == "bnext" || cmd == "bprev" {
-        if app.dash.mru.len() > 1 {
-            let next = if cmd == "bnext" { 1u64 } else { app.dash.mru.len() - 1 }
-            let path = app.dash.mru[next].clone()
-            App.open(mut app, path)
-        } else { app.editor.message = "un solo buffer" }
+    if cmd == "bd" { App.close_buffer(mut app); return }
+    if cmd == "bnext" { App.cycle_buffer(mut app, 1); return }
+    if cmd == "bprev" { App.cycle_buffer(mut app, -1); return }
+    if cmd.starts_with("w ") {
+        let path = cmd[2..cmd.len()].trim().clone()
+        if path.is_empty() { app.editor.message = "E: percorso mancante"; return }
+        app.editor.buffer.path = .Some(path)
+        App.save_file(mut app)
         return
     }
     if cmd.starts_with("e ") {
@@ -96,7 +160,52 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     app.editor.message = "E: comando sconosciuto: $cmd"
 }
 
-pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } {
+// --- input ---
+
+pub fn App.sync_clipboard(mut app: App) needs { std.sys.Stdio, std.sys.Process } {
+    let reg = app.editor.buffer.register.clone()
+    if reg != app.last_reg && !reg.is_empty() {
+        let _ = app.clipboard.yank(reg.clone())
+        app.last_reg = reg
+        app.editor.message = "yank: ${app.clipboard.backend}"
+    }
+}
+
+pub fn App.apply_paste(mut app: App, text: str) {
+    if app.editor.mode is .Insert {
+        Buffer.insert_text(mut app.editor.buffer, text)
+    }
+}
+
+pub fn App.handle_visual_op(mut app: App, key: str) {
+    let anchor = app.editor.anchor
+    match key {
+        "y" => {
+            let cur = Buffer.primary_cursor(app.editor.buffer)
+            Buffer.yank_range(mut app.editor.buffer, anchor, cur)
+            app.editor.mode = .Normal
+        }
+        "d" | "x" => {
+            let cur = Buffer.primary_cursor(app.editor.buffer)
+            Buffer.delete_range(mut app.editor.buffer, anchor, cur)
+            app.editor.mode = .Normal
+        }
+        "c" => {
+            let cur = Buffer.primary_cursor(app.editor.buffer)
+            Buffer.delete_range(mut app.editor.buffer, anchor, cur)
+            app.editor.mode = .Insert
+        }
+        _ => {}
+    }
+}
+
+pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    // Ctrl-W prefix (split pane)
+    if app.ctrl_w {
+        app.ctrl_w = false
+        App.handle_ctrl_w(mut app, key)
+        return
+    }
     if app.editor.overlay is .Picker {
         if key == "\x1b" {
             app.editor.overlay = .None
@@ -119,11 +228,11 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
             }
             return
         }
-        if key == "\x1b[B" || key == "\x0e" {
+        if key == "\x1b[B" || key == "\x0e" || key == "j" {
             app.pick_index = picker_move(app.pick_index, 1, app.results.len())
             return
         }
-        if key == "\x1b[A" || key == "\x10" {
+        if key == "\x1b[A" || key == "\x10" || key == "k" {
             app.pick_index = picker_move(app.pick_index, -1, app.results.len())
             return
         }
@@ -166,13 +275,14 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
             .Finder => App.open_picker(mut app)
             .OpenFile => {
                 app.editor.overlay = .Cmdline
-                app.cmdline = "e "
+                app.cmdline = ""
             }
             _ => {}
         }
         return
     }
     // Buffer aperto: Normal / Insert / Visual.
+    if key == "\x17" { app.ctrl_w = true; return }
     if key == "\x10" { App.open_picker(mut app); return }
     if key == ":" && app.editor.mode is .Normal {
         app.editor.overlay = .Cmdline
@@ -180,14 +290,46 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
         app.editor.message = ""
         return
     }
-    if key == "Z" && app.editor.pending.is_empty() && app.editor.mode is .Normal {
-        App.save_file(mut app)
-        app.quit = true
-        return
+    if (app.editor.mode is .Visual || app.editor.mode is .VisualBlock) {
+        if key == "d" || key == "y" || key == "c" || key == "x" {
+            App.handle_visual_op(mut app, key)
+            App.sync_clipboard(mut app)
+            return
+        }
     }
     Editor.handle(mut app.editor, key)
-    app.view = ViewState.new()
+    App.sync_clipboard(mut app)
 }
+
+pub fn App.handle_ctrl_w(mut app: App, key: str) {
+    match key {
+        "s" => {
+            let id = app.layout.create(.Horizontal)
+            app.views.insert(id, ViewState.new())
+            app.editor.message = "split orizzontale"
+        }
+        "v" => {
+            let id = app.layout.create(.Vertical)
+            app.views.insert(id, ViewState.new())
+            app.editor.message = "split verticale"
+        }
+        "c" => {
+            if app.layout.close() {
+                let f = app.layout.focus
+                app.editor.message = "pane chiuso"
+            } else {
+                app.editor.message = "ultimo pane"
+            }
+        }
+        "o" => {
+            app.layout = LayoutTree.single()
+            app.views.clear()
+        }
+        _ => {}
+    }
+}
+
+// --- rendering ---
 
 pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let area = frame.buffer.area
@@ -198,40 +340,35 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     frame.buffer.paint(area, theme.base())
     let rows = batatui.split(area, .Vertical, [.Min(0), .Length(1), .Length(1)], 0)
     let body = rows[0]
-    let view_widget = BufferView.from_buffer(app.editor.buffer, app.editor.mode)
-    let vs = app.view
-    frame.render_stateful_widget(view_widget, body, mut vs)
-    app.view = vs
 
-    if app.editor.overlay is .Picker {
-        let w = min_u64(60, body.w)
-        let h = min_u64(12, body.h)
-        let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
-        frame.buffer.paint(box_area, theme.base())
-        let block = batatui.Block {
-            title: " apri file "
-            kind: .Rounded
-            border_style: theme.border()
-            title_style: theme.accent()
-            style: theme.base()
+    let spans_cache: Vec<Vec<batatui.Span>> = highlight_buffer(app.editor.buffer)
+    let panes = app.layout.rects(body)
+    for pane in panes {
+        let highlighted = BufferView {
+            lines: app.editor.buffer.lines.clone()
+            cursors: app.editor.buffer.cursors.clone()
+            selection: .None
+            mode: app.editor.mode
+            spans: spans_cache.clone()
         }
-        frame.render_widget(block, box_area)
-        let inner = block.inner(box_area)
-        if inner.h > 0 {
-            let _ = frame.buffer.write(inner.row(0), "> ${app.query}", theme.accent())
+        let vs = app.views.get_cloned(pane.id) ?? ViewState.new()
+        let state = vs
+        if pane.id == app.layout.focus || panes.len() == 1 {
+            frame.render_stateful_widget(highlighted, pane.area, mut state)
+        } else {
+            frame.render_stateful_widget(highlighted, pane.area, mut state)
         }
-        for i in 1..inner.h {
-            let idx = app.pick_index + i - 1
-            if app.pick_index > 0 && i > 0 { continue }
-            if idx >= app.results.len() { break }
-            let st = if idx == app.pick_index { theme.selected() } else { theme.base() }
-            let r = inner.row(i)
-            frame.buffer.paint(r, st)
-            let _ = frame.buffer.write(r, " ${app.results[idx]}", st)
+        app.views.insert(pane.id, state)
+        if panes.len() > 1 {
+            let border = batatui.Block { kind: .Plain, border_style: theme.border() }
+            frame.render_widget(border, pane.area)
         }
     }
 
-    // Riga separata sopra la status line: cmdline / messaggi.
+    if app.editor.overlay is .Picker {
+        draw_picker(mut frame, app, body)
+    }
+
     if rows[1].h > 0 {
         frame.buffer.paint(rows[1], theme.cmdline())
         if app.editor.overlay is .Cmdline {
@@ -242,10 +379,60 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     }
     if rows[2].h > 0 {
         frame.buffer.paint(rows[2], theme.statusline())
-        let line = render(app.editor, 0, 0, "off")
+        let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
+        let line = render(app.editor, app.diag_errors, app.diag_warnings, lsp)
         let _ = frame.buffer.write(rows[2], line, theme.statusline())
     }
 }
+
+priv fn highlight_buffer(b: Buffer) -> Vec<Vec<batatui.Span>> {
+    match b.path {
+        .Some(p) => {
+            let lexer = lexer_for_path(p)
+            highlight_lines(lexer, b.lines)
+        }
+        .None => {
+            let out: Vec<Vec<batatui.Span>> = []
+            for l in b.lines {
+                out.push([batatui.span(l.clone(), theme.base())])
+            }
+            out
+        }
+    }
+}
+
+priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
+    let w = min_u(60, body.w)
+    let h = min_u(12, body.h)
+    let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
+    frame.buffer.paint(box_area, theme.base())
+    let block = batatui.Block {
+        title: " apri file "
+        kind: .Rounded
+        border_style: theme.border()
+        title_style: theme.accent()
+        style: theme.base()
+    }
+    frame.render_widget(block, box_area)
+    let inner = block.inner(box_area)
+    if inner.h > 0 {
+        let qr = inner.row(0)
+        frame.buffer.paint(qr, theme.base())
+        let _ = frame.buffer.write(qr, "> ${app.query}", theme.accent())
+    }
+    let list_h = if inner.h > 1 { inner.h - 1 } else { 0 }
+    let start = if list_h > 0 && app.pick_index >= list_h { app.pick_index - list_h + 1 } else { 0 }
+    for k in 0..list_h {
+        let idx = start + k
+        if idx >= app.results.len() { break }
+        let st = if idx == app.pick_index { theme.selected() } else { theme.base() }
+        let r = inner.row(1 + k)
+        frame.buffer.paint(r, st)
+        let _ = frame.buffer.write(r, " ${app.results[idx]}", st)
+    }
+}
+
+priv fn min_u(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
 // --- terminal loop ---
 
@@ -266,7 +453,26 @@ priv fn read_events(wait: i32) -> Vec<batatui.Event> needs { std.sys.Stdio, std.
     }
 }
 
-pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+priv fn start_session_for(app: App) -> (Option<Session>, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let p = app.editor.buffer.path.clone()
+    match p {
+        .Some(path) => {
+            let spec = find_server(path)
+            match spec {
+                .Some(sp) => {
+                    let text = Buffer.text(app.editor.buffer)
+                    let name = sp.name.clone()
+                    let started = Session.start(name.clone(), move sp, path, text)
+                    (started, name)
+                }
+                .None => (.None, "")
+            }
+        }
+        .None => (.None, "")
+    }
+}
+
+pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let fd = std.os.from_raw(0)
     defer { let _ = std.os.into_raw(move fd) }
     let saved = std.sys.Tty.raw_mode(fd)?
@@ -276,9 +482,12 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
     let term = batatui.Terminal {}
     let redraw = true
     let screen = batatui.Rect {}
+    let (started, lsp_name) = start_session_for(app)
+    app.lsp_name = lsp_name
+    let lsp = started
     loop {
-        if app.quit { return }
-        let current = std.sys.Tty.winsize(fd)?
+        if app.quit { break }
+        let current = try { std.sys.Tty.winsize(fd)? } catch { _ => break }
         let next = batatui.rect(0, 0, current.cols.to_u64(), current.rows.to_u64())
         if screen != next {
             screen = next
@@ -288,20 +497,41 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
         if redraw {
             let f = term.frame(screen)
             draw_app(mut f, mut app)
-            std.sys.Stdio.write_out(term.flush(move f))?
+            let wrote = try { std.sys.Stdio.write_out(term.flush(move f))?; 1u64 } catch { _ => 0u64 }
+            if wrote == 0 { break }
             redraw = false
         }
-        let events = read_events(120)?
+        let cur = std.mem.take(mut lsp)
+        match cur {
+            .Some(sess) => {
+                let owned = sess
+                owned.pump()
+                if owned.errors != app.diag_errors || owned.warnings != app.diag_warnings { redraw = true }
+                app.diag_errors = owned.errors
+                app.diag_warnings = owned.warnings
+                let prev = std.mem.replace(mut lsp, .Some(move owned))
+                match prev { .Some(x) => Session.stop(move x), .None => {} }
+            }
+            .None => {}
+        }
+        let events = try { read_events(120)? } catch { _ => break }
         for ev in events {
-            if app.quit { return }
+            if app.quit { break }
             if ev is .Key(k) {
-                if k == "\x03" || k == "\x04" { return }
+                if k == "\x03" || k == "\x04" { break }
                 App.handle_key(mut app, k)
+                redraw = true
+            } else if ev is .Paste(text) {
+                App.apply_paste(mut app, text)
                 redraw = true
             } else if ev is .Resize(_) {
                 redraw = true
             }
         }
+    }
+    match lsp {
+        .Some(s) => Session.stop(move s)
+        .None => {}
     }
 }
 
@@ -364,3 +594,47 @@ test "draw_app integrates buffer view and statusline" {
     assert plain.contains("1 tre")
     assert plain.contains("-- NORMAL -- | x.txt | Ln 2 Col 1 | cursori: 1 | diagnostici: 0/0 | LSP: off")
 }
+
+test "picker window scrolls and keeps rows visible" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    app.editor.overlay = .Picker
+    for i in 0..30 {
+        app.results.push("dir/file-${i}.blood")
+    }
+    app.pick_index = 20
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    let plain = f.buffer.plain()
+    assert plain.contains("file-20.blood")
+    assert plain.contains("file-12.blood")
+    assert !plain.contains("file-0.blood")
+    assert !plain.contains("file-21.blood")
+}
+
+test "visual yank copies selection to register" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abcdef")
+    app.editor.anchor = Cursor { row: 0, col: 1 }
+    app.editor.buffer.cursors[0] = Cursor { row: 0, col: 3 }
+    app.editor.mode = .Visual
+    App.handle_visual_op(mut app, "y")
+    assert app.editor.buffer.register == "bc"
+    assert app.editor.mode == .Normal
+    app.editor.anchor = Cursor { row: 0, col: 1 }
+    app.editor.buffer.cursors[0] = Cursor { row: 0, col: 3 }
+    App.handle_visual_op(mut app, "d")
+    assert app.editor.buffer.lines[0] == "adef"
+}
+

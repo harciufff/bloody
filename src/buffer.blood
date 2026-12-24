@@ -592,3 +592,4 @@ test "empty buffer has one line" {
     assert b.lines[0] == ""
     assert b.name() == "[nuovo]"
 }
+

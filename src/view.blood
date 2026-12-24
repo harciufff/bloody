@@ -37,6 +37,7 @@ pub struct BufferView {
     pub cursors: Vec<Cursor>
     pub selection: Option<Selection>
     pub mode: Mode
+    pub spans: Vec<Vec<batatui.Span>> = []
 }
 
 pub fn BufferView.from_buffer(b: Buffer, mode: Mode) -> BufferView {
@@ -147,8 +148,14 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             let _ = b.write(batatui.rect(r.x, y, gutter_w, 1), pad_left(num, num_w), num_style)
 
             if text_w > 0 {
-                let line = w.lines[i].clone()
-                let _ = b.write(batatui.rect(text_x, y, text_w, 1), line, row_style)
+                let tr = batatui.rect(text_x, y, text_w, 1)
+                if i < w.spans.len() && w.spans[i].len() > 0 {
+                    let ln = batatui.Line { spans: w.spans[i].clone() }
+                    batatui.Line.render(ln, tr, mut b)
+                } else {
+                    let line = w.lines[i].clone()
+                    let _ = b.write(tr, line, row_style)
+                }
                 apply_selection(w, i, text_x, text_w, mut b, y)
             }
         }

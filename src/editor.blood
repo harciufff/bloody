@@ -26,6 +26,7 @@ pub struct Editor {
     pub pending: str
     pub undo_stack: Vec<Snapshot>
     pub redo_stack: Vec<Snapshot>
+    pub anchor: Cursor = Cursor { row: 0, col: 0 }
 }
 
 pub fn Editor.start() -> Editor {
@@ -312,8 +313,8 @@ priv fn handle_normal(mut e: Editor, key: str) {
         }
         "u" => { let _ = Editor.undo(mut e) }
         "\x12" => { let _ = Editor.redo(mut e) }
-        "v" => e.mode = .Visual
-        "\x16" => e.mode = .VisualBlock
+        "v" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .Visual }
+        "\x16" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .VisualBlock }
         "\x0e" => { let _ = Buffer.add_cursor_below(mut e.buffer) }
         "\x18" => { let _ = Buffer.add_cursor_above(mut e.buffer) }
         "\x1b" => {
