@@ -303,7 +303,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     // Buffer aperto: Normal / Insert / Visual.
     if key == "\x17" { app.ctrl_w = true; return }
-    if key == "\x10" { App.open_picker(mut app); return }
+    if key == "\x10" || key == "/" { App.open_picker(mut app); return }
     if key == ":" && app.editor.mode is .Normal {
         app.editor.overlay = .Cmdline
         app.cmdline = ""
