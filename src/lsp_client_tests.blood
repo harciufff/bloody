@@ -1,0 +1,112 @@
+namespace bloody
+
+priv fn must_decode(s: str) -> DecodedFrame {
+    match decode_frame(s) {
+        .Some(d) => d,
+        .None => DecodedFrame { body: "", consumed: 0u64 },
+    }
+}
+
+priv fn must_report(s: str) -> DiagnosticsReport {
+    match parse_diagnostics(s) {
+        .Some(r) => r,
+        .None => DiagnosticsReport { uri: "", diagnostics: Vec.new() },
+    }
+}
+
+priv fn safe_init(id: i64, uri: str) -> str {
+    try { initialize_frame(id, uri)? } catch { jsonrpc.Error { .. } => "" }
+}
+
+priv fn safe_open(uri: str, lang: str, version: i64, text: str) -> str {
+    try { did_open_frame(uri, lang, version, text)? } catch { jsonrpc.Error { .. } => "" }
+}
+
+priv fn safe_change(uri: str, version: i64, text: str) -> str {
+    try { did_change_frame(uri, version, text)? } catch { jsonrpc.Error { .. } => "" }
+}
+
+test "lsp encode_frame emits CRLF headers and exact byte length" {
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"
+    let frame: str = encode_frame(body)
+    assert frame.starts_with("Content-Length: ")
+    let expected = "Content-Length: ${body.len()}\r\n\r\n${body}"
+    assert frame == expected
+    assert frame.ends_with("\r\n\r\n${body}")
+}
+
+test "lsp decode_frame roundtrips one frame and ignores trailing bytes" {
+    let body = "{\"jsonrpc\":\"2.0\",\"method\":\"x\"}"
+    let frame: str = encode_frame(body)
+    let both = "${frame}{\"next\":true}"
+    let decoded: DecodedFrame = must_decode(both)
+    assert decoded.body == body
+    assert decoded.consumed == frame.len()
+    let rest: str = both[decoded.consumed..both.len()].clone()
+    assert rest == "{\"next\":true}"
+}
+
+test "lsp decode_frame waits for complete header and body" {
+    let body = "{\"a\":1}"
+    let frame: str = encode_frame(body)
+    assert decode_frame(frame[0u64..10u64].clone()).is_none()
+    assert decode_frame(frame[0u64..frame.len() - 1u64].clone()).is_none()
+    let full: DecodedFrame = must_decode(frame)
+    assert full.body == body
+}
+
+test "lsp decode_frame accepts lowercase header and rejects bad length" {
+    let low = "content-length: 2\r\n\r\n{}"
+    let f: DecodedFrame = must_decode(low)
+    assert f.body == "{}"
+    assert f.consumed == low.len()
+    assert decode_frame("Content-Length: nope\r\n\r\n{}").is_none()
+    assert decode_frame("X-Other: 1\r\n\r\n{}").is_none()
+}
+
+test "lsp initialize_frame carries rootUri and id" {
+    let frame: str = safe_init(7i64, "file:///tmp/proj")
+    assert !frame.is_empty()
+    let decoded: DecodedFrame = must_decode(frame)
+    assert decoded.body.contains("\"id\":7")
+    assert decoded.body.contains("\"method\":\"initialize\"")
+    assert decoded.body.contains("\"jsonrpc\":\"2.0\"")
+    assert decoded.body.contains("file:///tmp/proj")
+}
+
+test "lsp did_open and did_change frames escape text and set versions" {
+    let open: str = safe_open("file:///a.blood", "blood", 1i64, "let x = \"ciao\"\n")
+    let open_body: str = must_decode(open).body
+    assert open_body.contains("\"method\":\"textDocument/didOpen\"")
+    assert open_body.contains("\"languageId\":\"blood\"")
+    assert open_body.contains("\"version\":1")
+    assert open_body.contains("let x = \\\"ciao\\\"")
+
+    let change: str = safe_change("file:///a.blood", 2i64, "let y = 2\n")
+    let change_body: str = must_decode(change).body
+    assert change_body.contains("\"method\":\"textDocument/didChange\"")
+    assert change_body.contains("\"version\":2")
+    assert change_body.contains("contentChanges")
+}
+
+test "lsp parse_diagnostics reads uri severity and message" {
+    let body = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///a.blood\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":5}},\"severity\":1,\"message\":\"errore\"},{\"range\":{\"start\":{\"line\":3,\"character\":0},\"end\":{\"line\":3,\"character\":1}},\"severity\":2,\"message\":\"attenzione\"}]}}"
+    let report: DiagnosticsReport = must_report(body)
+    assert report.uri == "file:///a.blood"
+    assert report.diagnostics.len() == 2u64
+    assert report.diagnostics[0u64].severity == 1u64
+    assert report.diagnostics[0u64].message == "errore"
+    assert report.diagnostics[0u64].range.start.line == 1u64
+    assert report.diagnostics[1u64].severity == 2u64
+    let (errors, warnings) = count_errors_warnings(report.diagnostics.view_of())
+    assert errors == 1u64
+    assert warnings == 1u64
+}
+
+test "lsp parse_diagnostics ignores other methods and invalid json" {
+    let other = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"u\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"severity\":1,\"message\":\"m\"}]}}"
+    assert must_report(other).uri == "u"
+    let unrelated = "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":{\"message\":\"hi\"}}"
+    assert parse_diagnostics(unrelated).is_none()
+    assert parse_diagnostics("not json").is_none()
+}

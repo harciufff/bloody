@@ -1,0 +1,116 @@
+namespace bloody
+
+// Highlighting: fast path `pkg/syntax` mappato sul tema unico Blood.
+// Nessun colore letterale qui: ogni tonalita' compone i colori di `bloody.theme`.
+// Markdown non e' supportato da pkg/syntax: fallback plain (vedi docs/SPIKES.md).
+
+// Nome linguaggio (estensione) ricavato dal percorso; stringa vuota se assente.
+pub fn language_name(path: str) -> str {
+    let n: u64 = path.len()
+    let slash: u64 = last_index_of(path, "/")
+    let dot: u64 = last_index_of(path, ".")
+    if dot == n || dot == 0u64 || (slash < n && dot < slash) {
+        return ""
+    }
+    if dot == slash + 1u64 { return "" }
+    path[dot + 1u64..n].clone()
+}
+
+// Lexer persistente per il percorso (stato cross-line per commenti/stringhe).
+pub fn lexer_for_path(path: str) -> syntax.Lexer {
+    syntax.start(language_name(path))
+}
+
+// Stile Blood per ogni tone di `pkg/syntax`.
+pub fn style_for(tone: syntax.Tone) -> batatui.Style {
+    match tone {
+        .Plain => theme.base(),
+        .Space => theme.base(),
+        .Keyword => tone_style(theme.red(), batatui.BOLD),
+        .StringLit => tone_style(theme.red_dim(), 0u64),
+        .Comment => tone_style(theme.gray_dim(), batatui.ITALIC),
+        .Number => tone_style(theme.red(), 0u64),
+        .Type => tone_style(theme.fg(), batatui.BOLD),
+        .Function => tone_style(theme.red(), 0u64),
+        .Property => tone_style(theme.fg(), 0u64),
+        .Parameter => tone_style(theme.fg(), 0u64),
+        .Variable => tone_style(theme.fg(), 0u64),
+        .Constant => tone_style(theme.red(), 0u64),
+        .Operator => tone_style(theme.gray(), 0u64),
+        .Punctuation => tone_style(theme.gray(), 0u64),
+        .Addition => tone_style(theme.red(), 0u64),
+        .Deletion => tone_style(theme.red_dim(), 0u64),
+        .Info => tone_style(theme.gray(), 0u64),
+    }
+}
+
+// Tokenizza una riga in Span batatui con stile Blood. `lexer` conserva lo stato
+// tra righe consecutive (commenti bloccanti, stringhe multi-riga).
+pub fn highlight_line(mut lexer: syntax.Lexer, line: str) -> Vec<batatui.Span> {
+    let raw: Vec<syntax.Span> = Vec.new<syntax.Span>()
+    syntax.lex_line(mut lexer, line, mut raw)
+    let out: Vec<batatui.Span> = Vec.with_capacity(raw.len())
+    let at: u64 = 0u64
+    for s in raw {
+        if s.start < at || s.end <= s.start || s.end > line.len() { continue }
+        if s.start > at {
+            out.push(batatui.Span { content: line[at..s.start].clone(), style: style_for(.Plain) })
+        }
+        out.push(batatui.Span { content: line[s.start..s.end].clone(), style: style_for(s.tone) })
+        at = s.end
+    }
+    if at < line.len() {
+        out.push(batatui.Span { content: line[at..line.len()].clone(), style: style_for(.Plain) })
+    }
+    out
+}
+
+// Highlight di piu' righe con un solo lexer (stato cross-line corretto).
+pub fn highlight_lines(lexer: syntax.Lexer, lines: Vec<str>) -> Vec<Vec<batatui.Span>> {
+    let out: Vec<Vec<batatui.Span>> = Vec.with_capacity(lines.len())
+    let lx: syntax.Lexer = lexer
+    for line in lines {
+        out.push(highlight_line(mut lx, line))
+    }
+    out
+}
+
+priv fn tone_style(fg: batatui.Color, add: u64) -> batatui.Style {
+    batatui.Style { fg, bg: theme.bg(), add }
+}
+
+priv fn last_index_of(s: str, needle: str) -> u64 {
+    let n: u64 = s.len()
+    let m: u64 = needle.len()
+    if m == 0u64 || m > n { return n }
+    let i: u64 = n - m
+    loop (i: u64 = n - m) {
+        if s[i..i + m] == needle { break i }
+        if i == 0u64 { break n }
+        continue(i - 1u64)
+    }
+}
+
+// Spike 2 fallback: pkg/syntax non ha Markdown e non ci sono grammatiche .bstb.
+// Markdown resta plain con enfasi minima sulle heading.
+pub fn is_markdown_path(path: str) -> bool {
+    let ext: str = language_name(path)
+    ext == "md" || ext == "markdown" || ext == "MD" || ext == "Markdown"
+}
+
+pub fn highlight_markdown_line(line: str) -> Vec<batatui.Span> {
+    let out: Vec<batatui.Span> = Vec.with_capacity(1u64)
+    let trimmed: str = line.trim()
+    if trimmed.starts_with("#") && !trimmed.is_empty() {
+        out.push(batatui.Span { content: line.clone(), style: theme.accent() })
+    } else if !line.is_empty() {
+        out.push(batatui.Span { content: line.clone(), style: theme.base() })
+    }
+    out
+}
+
+// Entry point path-aware: Markdown usa il fallback, il resto pkg/syntax.
+pub fn highlight_document_line(path: str, mut lexer: syntax.Lexer, line: str) -> Vec<batatui.Span> {
+    if is_markdown_path(path) { return highlight_markdown_line(line) }
+    highlight_line(mut lexer, line)
+}

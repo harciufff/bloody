@@ -1,0 +1,196 @@
+namespace bloody
+
+// LSP client minimale: framing stdio Content-Length (compito del client, non di
+// pkg/jsonrpc), messaggi initialize/didOpen/didChange, parsing diagnostics.
+
+// Frame LSP decodificato: corpo JSON e byte consumati dall'inizio del buffer.
+@derive(std.Eq, std.Show)
+pub struct DecodedFrame {
+    pub body: str
+    pub consumed: u64
+}
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+pub struct Position {
+    pub line: u64
+    pub character: u64
+}
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+pub struct Range {
+    pub start: Position
+    pub end: Position
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Diagnostic {
+    pub range: Range
+    pub severity: u64
+    pub message: str
+}
+
+@derive(std.Eq, std.Show)
+pub struct DiagnosticsReport {
+    pub uri: str
+    pub diagnostics: Vec<Diagnostic>
+}
+
+@derive(std.Json)
+priv struct PublishDiagnosticsParams {
+    uri: str,
+    diagnostics: Vec<Diagnostic>
+}
+
+// --- framing Content-Length ---
+
+pub fn encode_frame(body: str) -> str {
+    let out = "Content-Length: "
+    std.text.push_u64(mut out, body.len())
+    out.push("\r\n\r\n")
+    out.push(body.clone())
+    out
+}
+
+// Decodifica un frame completo da `data`; .None se header incompleto, body
+// incompleto o Content-Length mancante/non valido.
+pub fn decode_frame(data: str) -> Option<DecodedFrame> {
+    let sep: Option<u64> = find_crlf2(data)
+    let .Some(head_end) = sep else { return .None }
+    let head: str = data[0u64..head_end].clone()
+    let len: Option<u64> = content_length(head)
+    let .Some(body_len) = len else { return .None }
+    let body_start: u64 = head_end + 4u64
+    let total: u64 = body_start + body_len
+    if data.len() < total { return .None }
+    .Some(DecodedFrame { body: data[body_start..total].clone(), consumed: total })
+}
+
+priv fn find_crlf2(s: str) -> Option<u64> {
+    let n: u64 = s.len()
+    if n < 4u64 { return .None }
+    let i: u64 = 0u64
+    while i + 4u64 <= n {
+        if s.byte(i) == 13u8 && s.byte(i + 1u64) == 10u8
+            && s.byte(i + 2u64) == 13u8 && s.byte(i + 3u64) == 10u8 {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn content_length(head: str) -> Option<u64> {
+    for line in head.split("\r\n") {
+        let colon: u64 = index_of_byte(line, 58u8)
+        if colon >= line.len() { continue }
+        let name: str = line[0u64..colon].trim()
+        if !eq_ci(name, "content-length") { continue }
+        let value: str = line[colon + 1u64..line.len()].trim()
+        return parse_u64_digits(value)
+    }
+    .None
+}
+
+priv fn index_of_byte(s: str, needle: u8) -> u64 {
+    let i: u64 = 0u64
+    while i < s.len() {
+        if s.byte(i) == needle { return i }
+        i += 1u64
+    }
+    s.len()
+}
+
+priv fn parse_u64_digits(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c < 48u8 || c > 57u8 { return .None }
+        acc = acc * 10u64 + (c - 48u8).to_u64()
+        i += 1u64
+    }
+    .Some(acc)
+}
+
+priv fn eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if lower_byte(a.byte(i)) != lower_byte(b.byte(i)) { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn lower_byte(c: u8) -> u8 {
+    if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c }
+}
+
+// --- messaggi LSP ---
+
+pub fn initialize_frame(id: i64, root_uri: str) -> str fails { jsonrpc.Error } {
+    let uri: str = std.json.encode<str>(root_uri)
+    let params: str = "{\"processId\":null,\"rootUri\":${uri},\"capabilities\":{}}"
+    let req: jsonrpc.Request = jsonrpc.Request.with_params_raw(jsonrpc.Id.int(id), "initialize", move params)?
+    let body: str = jsonrpc.encode_request(req)?
+    encode_frame(body)
+}
+
+pub fn did_open_frame(uri: str, language_id: str, version: i64, text: str) -> str fails { jsonrpc.Error } {
+    let j_uri: str = std.json.encode<str>(uri)
+    let j_lang: str = std.json.encode<str>(language_id)
+    let j_text: str = std.json.encode<str>(text)
+    let params: str = "{\"textDocument\":{\"uri\":${j_uri},\"languageId\":${j_lang},\"version\":${version},\"text\":${j_text}}}"
+    let note: jsonrpc.Notification = jsonrpc.Notification.with_params_raw("textDocument/didOpen", move params)?
+    let body: str = jsonrpc.encode_notification(note)?
+    encode_frame(body)
+}
+
+pub fn did_change_frame(uri: str, version: i64, text: str) -> str fails { jsonrpc.Error } {
+    let j_uri: str = std.json.encode<str>(uri)
+    let j_text: str = std.json.encode<str>(text)
+    let params: str = "{\"textDocument\":{\"uri\":${j_uri},\"version\":${version}},\"contentChanges\":[{\"text\":${j_text}}]}"
+    let note: jsonrpc.Notification = jsonrpc.Notification.with_params_raw("textDocument/didChange", move params)?
+    let body: str = jsonrpc.encode_notification(note)?
+    encode_frame(body)
+}
+
+// --- diagnostics ---
+
+// Interpreta un corpo JSON di notifica `textDocument/publishDiagnostics`.
+pub fn parse_diagnostics(body: str) -> Option<DiagnosticsReport> {
+    let parsed: Option<jsonrpc.Message> = try {
+        .Some(jsonrpc.parse_message(body)?)
+    } catch {
+        jsonrpc.Error { .. } => .None,
+    }
+    let .Some(msg) = parsed else { return .None }
+    match msg {
+        .Notification { notification } => {
+            if notification.method != "textDocument/publishDiagnostics" { return .None }
+            let .Some(raw) = notification.params else { return .None }
+            let decoded: Option<PublishDiagnosticsParams> = try {
+                .Some(std.json.decode<PublishDiagnosticsParams>(raw)?)
+            } catch {
+                std.json.Bad { .. } => .None,
+            }
+            match decoded {
+                .Some(v) => .Some(DiagnosticsReport { uri: v.uri, diagnostics: v.diagnostics }),
+                .None => .None,
+            }
+        }
+        _ => .None,
+    }
+}
+
+// Contatori per la status line: (errori, warning).
+pub fn count_errors_warnings(diags: [Diagnostic]) -> (u64, u64) {
+    let errors: u64 = 0u64
+    let warnings: u64 = 0u64
+    for d in diags {
+        if d.severity == 1u64 { errors += 1u64 }
+        if d.severity == 2u64 { warnings += 1u64 }
+    }
+    (errors, warnings)
+}

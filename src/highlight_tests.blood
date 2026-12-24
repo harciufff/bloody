@@ -1,0 +1,94 @@
+namespace bloody
+
+priv fn concat_spans(spans: [batatui.Span]) -> str {
+    let out = ""
+    for s in spans { out.push(s.content.clone()) }
+    out
+}
+
+test "highlight language_name picks extension and ignores directories with dots" {
+    assert language_name("src/main.blood") == "blood"
+    assert language_name("README.md") == "md"
+    assert language_name("dir.with.dot/file") == ""
+    assert language_name("noext") == ""
+    assert language_name(".gitignore") == ""
+}
+
+test "highlight keyword uses Blood red bold and preserves full line text" {
+    let lx: syntax.Lexer = lexer_for_path("src/main.blood")
+    let spans: Vec<batatui.Span> = highlight_line(mut lx, "pub fn main() -> u64 { 42u64 }")
+    assert concat_spans(spans) == "pub fn main() -> u64 { 42u64 }"
+    let saw_keyword: bool = false
+    for s in spans {
+        if s.content == "pub" || s.content == "fn" {
+            saw_keyword = true
+            assert s.style.fg == theme.red()
+            assert s.style.bg == theme.bg()
+            assert s.style.add == batatui.BOLD
+        }
+    }
+    assert saw_keyword
+}
+
+test "highlight comment maps to dim gray italic" {
+    let lx: syntax.Lexer = lexer_for_path("notes.blood")
+    let spans: Vec<batatui.Span> = highlight_line(mut lx, "// commento")
+    assert spans.len() == 1u64
+    assert spans[0].content == "// commento"
+    assert spans[0].style.fg == theme.gray_dim()
+    assert spans[0].style.add == batatui.ITALIC
+}
+
+test "highlight markdown falls back to plain base style" {
+    let lx: syntax.Lexer = lexer_for_path("docs/KEYMAP.md")
+    let spans: Vec<batatui.Span> = highlight_line(mut lx, "# Titolo")
+    assert concat_spans(spans) == "# Titolo"
+    for s in spans { assert s.style.fg == theme.fg() }
+}
+
+test "highlight keeps cross-line state for block comments" {
+    let lines: Vec<str> = ["/* inizio", "ancora commento", "fine */ let x = 1u64"]
+    let lx: syntax.Lexer = lexer_for_path("x.c")
+    let all: Vec<Vec<batatui.Span>> = highlight_lines(lx, lines)
+    assert all.len() == 3u64
+    assert all[1u64][0u64].style.fg == theme.gray_dim()
+    let saw_number: bool = false
+    for s in all[2u64] {
+        if s.content == "1u64" {
+            saw_number = true
+            assert s.style.fg == theme.red()
+        }
+    }
+    assert saw_number
+}
+
+test "highlight empty line yields no spans" {
+    let lx: syntax.Lexer = lexer_for_path("empty.blood")
+    let spans: Vec<batatui.Span> = highlight_line(mut lx, "")
+    assert spans.is_empty()
+}
+
+test "highlight style_for uses only theme palette" {
+    let st: batatui.Style = style_for(.Keyword)
+    assert st.fg == theme.red()
+    let comment: batatui.Style = style_for(.Comment)
+    assert comment.fg == theme.gray_dim()
+    let op: batatui.Style = style_for(.Operator)
+    assert op.fg == theme.gray()
+}
+
+
+
+test "highlight markdown heading uses minimal accent emphasis" {
+    assert is_markdown_path("docs/KEYMAP.md")
+    assert !is_markdown_path("src/main.blood")
+    let lx: syntax.Lexer = lexer_for_path("docs/KEYMAP.md")
+    let spans: Vec<batatui.Span> = highlight_document_line("docs/KEYMAP.md", mut lx, "# Titolo")
+    assert spans.len() == 1u64
+    assert spans[0].content == "# Titolo"
+    assert spans[0].style.fg == theme.red()
+    assert spans[0].style.add == batatui.BOLD
+    let lx2: syntax.Lexer = lexer_for_path("docs/KEYMAP.md")
+    let body: Vec<batatui.Span> = highlight_document_line("docs/KEYMAP.md", mut lx2, "testo")
+    assert body[0u64].style.fg == theme.fg()
+}
