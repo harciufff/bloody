@@ -177,3 +177,17 @@ test "core editor visual mode transitions" {
     Editor.handle(mut e, "\x1b")
     assert e.mode == .Normal
 }
+
+test "insert mode arrows move the cursor" {
+    let e = Editor.from_text(.Some("t.txt"), "ab\ncd")
+    e.mode = .Insert
+    Editor.handle(mut e, "\x1b[C")
+    assert e.buffer.cursors[0].col == 1
+    Editor.handle(mut e, "\x1b[B")
+    assert e.buffer.cursors[0].row == 1
+    Editor.handle(mut e, "\x1b[D")
+    assert e.buffer.cursors[0].col == 0
+    Editor.handle(mut e, "\x1b[A")
+    assert e.buffer.cursors[0].row == 0
+    assert e.mode == .Insert
+}

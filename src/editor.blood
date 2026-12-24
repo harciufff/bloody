@@ -342,6 +342,10 @@ priv fn handle_insert(mut e: Editor, key: str) {
         Buffer.backspace(mut e.buffer)
         return
     }
+    if key == "\x1b[D" { Buffer.apply_motion(mut e.buffer, .Left); return }
+    if key == "\x1b[C" { Buffer.apply_motion(mut e.buffer, .Right); return }
+    if key == "\x1b[A" { Buffer.apply_motion(mut e.buffer, .Up); return }
+    if key == "\x1b[B" { Buffer.apply_motion(mut e.buffer, .Down); return }
     if key.len() == 1 && key.byte(0) >= 32 {
         Buffer.insert_text(mut e.buffer, key.clone())
     }
