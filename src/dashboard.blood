@@ -10,7 +10,12 @@ pub struct Dashboard {
 }
 
 pub fn Dashboard.new(move mru: Vec<str>) -> Dashboard {
-    Dashboard { mru: mru, selected: 0 }
+    let capped: Vec<str> = []
+    for p in mru {
+        if capped.len() >= MRU_MAX { break }
+        capped.push(p.clone())
+    }
+    Dashboard { mru: move capped, selected: 0 }
 }
 
 pub fn Dashboard.down(mut d: Dashboard) {
@@ -121,19 +126,16 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
         }
         frame.render_widget(actions, cols[1])
         let ai = actions.inner(cols[1])
-        let lines = [
-            "n   nuovo file"
-            "^P  fuzzy finder (apri file)"
-            "q   esci"
-            ""
-            "hjkl  movimento"
-            "i     insert mode"
-            ":e :w :q :bd :bnext :bprev"
-        ]
+        let lines: Vec<str> = []
+        for b in bindings() {
+            let k = display_key(b.keys)
+            let padded = pad_right(k, 4)
+            if k.len() >= 4 { lines.push("$padded ${b.label}") }
+            else { lines.push("$padded${b.label}") }
+        }
         for i in 0..min(ai.h, lines.len()) {
-            if i == 1 { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.muted()) }
-            else if i == 0 || i == 2 { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.base()) }
-            else { frame.buffer.write(ai.row(i), lines[i].clone(), bloody.theme.muted()) }
+            let st = if i == 0 { theme.base() } else { theme.muted() }
+            let _ = frame.buffer.write(ai.row(i), lines[i].clone(), st)
         }
     }
 
@@ -143,6 +145,19 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
 }
 
 priv fn min(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+priv fn pad_right(s: str, width: u64) -> str {
+    let out = s.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+priv fn display_key(k: str) -> str {
+    if k == "\x10" { return "^P" }
+    if k == "\r" { return "Enter" }
+    if k == "\x1b" { return "Esc" }
+    k.clone()
+}
 
 test "dashboard selection wraps" {
     let d = Dashboard.new(["a", "b", "c"])

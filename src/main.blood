@@ -5,11 +5,12 @@ namespace bloody
 pub struct App {
     pub editor: Editor
     pub dash: Dashboard
+    pub view: ViewState
     pub quit: bool
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
-    App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), quit: false }
+    App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), view: ViewState.new(), quit: false }
 }
 
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
@@ -19,6 +20,7 @@ pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
     app.editor.overlay = .None
     app.editor.mode = .Normal
     app.dash.mru = record_mru(path)
+    app.view = ViewState.new()
     app.editor.message = ""
 }
 
@@ -27,6 +29,7 @@ pub fn App.new_file(mut app: App) {
     app.editor.has_file = true
     app.editor.overlay = .None
     app.editor.mode = .Insert
+    app.view = ViewState.new()
     app.editor.message = "nuovo file"
 }
 
@@ -93,10 +96,19 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
         if key.len() == 1 && key.byte(0) >= 32 { App.insert_text(mut app, key.clone()) }
         return
     }
+    if app.editor.mode is .Visual || app.editor.mode is .VisualBlock {
+        if key == "\x1b" { app.editor.mode = .Normal; app.editor.message = ""; return }
+        if key == "v" { app.editor.mode = .VisualBlock; return }
+    }
     match key {
         "i" => app.editor.mode = .Insert
         "v" => app.editor.mode = .Visual
+        "j" => move_cursor(mut app, 1, 0)
+        "k" => move_cursor(mut app, -1, 0)
+        "h" => move_cursor(mut app, 0, -1)
+        "l" => move_cursor(mut app, 0, 1)
         "\x1b" => {
+            app.editor.mode = .Normal
             app.editor.overlay = .Dashboard
             app.editor.has_file = false
         }
@@ -104,32 +116,49 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs } 
     }
 }
 
-pub fn draw_app(mut frame: batatui.Frame, app: App) {
+priv fn move_cursor(mut app: App, dr: i64, dc: i64) {
+    let c = app.editor.buffer.cursors[0]
+    let rows = app.editor.buffer.lines.len()
+    let row = c.row
+    if dr < 0 { if row > 0 { row -= 1 } }
+    else if dr > 0 { if row + 1 < rows { row += 1 } }
+    let max_col = if row < rows { app.editor.buffer.lines[row].len() } else { 0 }
+    let col = c.col
+    if dc < 0 { if col > 0 { col -= 1 } }
+    else if dc > 0 { if col < max_col { col += 1 } }
+    if col > max_col { col = max_col }
+    app.editor.buffer.cursors[0] = Cursor { row: row, col: col }
+    app.editor.message = ""
+}
+
+pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let area = frame.buffer.area
     if app.editor.overlay is .Dashboard {
         draw_dashboard(mut frame, app.dash)
         return
     }
-    frame.buffer.paint(area, bloody.theme.base())
+    frame.buffer.paint(area, theme.base())
     let rows = batatui.split(area, .Vertical, [.Min(0), .Length(1), .Length(1)], 0)
     let body = rows[0]
-    let b = app.editor.buffer
-    for i in 0..body.h {
-        if i >= b.lines.len() { break }
-        let st = if i == b.cursors[0].row { bloody.theme.accent() } else { bloody.theme.base() }
-        let _ = frame.buffer.write(body.row(i), b.lines[i].clone(), st)
-    }
+    let view_widget = BufferView.from_buffer(app.editor.buffer, app.editor.mode)
+    let vs = app.view
+    frame.render_stateful_widget(view_widget, body, mut vs)
+    app.view = vs
+
+    // Riga separata sopra la status line: cmdline / messaggi.
     if rows[1].h > 0 {
-        frame.buffer.paint(rows[1], bloody.theme.base())
+        frame.buffer.paint(rows[1], theme.cmdline())
+        if !app.editor.message.is_empty() {
+            let _ = frame.buffer.write(rows[1], app.editor.message.clone(), theme.cmdline())
+        }
     }
     if rows[2].h > 0 {
-        frame.buffer.paint(rows[2], bloody.theme.base())
+        frame.buffer.paint(rows[2], theme.statusline())
         let line = render(app.editor, 0, 0, "off")
-        let _ = frame.buffer.write(rows[2], line, bloody.theme.accent())
+        let _ = frame.buffer.write(rows[2], line, theme.statusline())
     }
 }
 
-priv fn min_u64(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
 // --- terminal loop ---
 
@@ -171,7 +200,7 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
         }
         if redraw {
             let f = term.frame(screen)
-            draw_app(mut f, app)
+            draw_app(mut f, mut app)
             std.sys.Stdio.write_out(term.flush(move f))?
             redraw = false
         }
@@ -195,7 +224,7 @@ pub fn print_frame(cols: u64, rows: u64) needs { std.sys.Env, std.sys.Fs, std.sy
     let app = App.new()
     let area = batatui.rect(0, 0, cols, rows)
     let f = batatui.Terminal {}.frame(area)
-    draw_app(mut f, app)
+    draw_app(mut f, mut app)
     std.sys.Stdio.write_out(f.buffer.plain())?
 }
 
@@ -220,4 +249,24 @@ pub fn main() needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
     let app = App.new()
     if file is .Some(path) { App.open(mut app, path) }
     run_terminal(mut app)?
+}
+
+test "draw_app integrates buffer view and statusline" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "uno\ndue\ntre")
+    app.editor.buffer.cursors[0].row = 1
+    let area = batatui.rect(0, 0, 120, 8)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    let plain = f.buffer.plain()
+    assert plain.contains("2 due")
+    assert plain.contains("1 uno")
+    assert plain.contains("1 tre")
+    assert plain.contains("-- NORMAL -- | x.txt | Ln 2 Col 1 | cursori: 1 | diagnostici: 0/0 | LSP: off")
 }

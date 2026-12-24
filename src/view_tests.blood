@@ -1,0 +1,65 @@
+namespace bloody
+
+test "view renders relative line numbers and text" {
+    let buf = Buffer.from_text(.Some("t.txt"), "uno\ndue\ntre\nquattro\ncinque")
+    buf.cursors[0].row = 2
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 5)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    let plain = f.buffer.plain()
+    // riga corrente (indice 2) = 3 assoluto, le altre = distanza relativa
+    assert plain.contains("3 tre")
+    assert plain.contains("2 uno")
+    assert plain.contains("1 due")
+    assert plain.contains("1 quattro")
+    assert plain.contains("2 cinque")
+}
+
+test "view scrolloff keeps cursor away from edges" {
+    let buf = Buffer.from_text(.Some("t.txt"), "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19")
+    buf.cursors[0].row = 10
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 5)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    st.scrolloff = 2
+    f.render_stateful_widget(v, area, mut st)
+    assert st.scroll == 8
+    let plain = f.buffer.plain()
+    assert plain.contains("11")
+    assert !plain.contains("0\n")
+}
+
+test "view highlights cursors and selection" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nsecondo")
+    buf.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 0, col: 2 }]
+    let v = BufferView.from_buffer(buf, .Visual)
+    v.selection = .Some(Selection.linear(Cursor { row: 0, col: 1 }, Cursor { row: 0, col: 3 }))
+    let area = batatui.rect(0, 0, 20, 2)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // gutter 4 => testo parte a x=4
+    let cell_sel = f.buffer.cells[f.buffer.index(4 + 1, 0)]
+    let cell_cur = f.buffer.cells[f.buffer.index(4 + 0, 0)]
+    let cell_cur2 = f.buffer.cells[f.buffer.index(4 + 2, 0)]
+    assert cell_sel.style.bg == theme.selected().bg
+    assert cell_cur.style.bg == theme.cursor().bg
+    assert cell_cur2.style.bg == theme.cursor_secondary().bg
+}
+
+test "view block selection paints rectangle" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nghijkl\nmnopqr")
+    buf.cursors[0].row = 0
+    let v = BufferView.from_buffer(buf, .VisualBlock)
+    v.selection = .Some(Selection.block(Cursor { row: 0, col: 1 }, Cursor { row: 2, col: 2 }))
+    let area = batatui.rect(0, 0, 20, 3)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].style.bg == theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(4 + 2, 2)].style.bg == theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(4 + 3, 1)].style.bg != theme.selected().bg
+}
