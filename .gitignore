@@ -1,5 +1,26 @@
-.git/
-.blood-cache/
-*.swp
+# Blood local dependency cache / fetched packages (pinned by package.lock)
 .blood/
+.blood-cache/
+
+# Build outputs
 /bloody
+*.o
+*.a
+*.so
+*.dylib
+*.wasm
+build/
+out/
+dist/
+
+# Editor / OS noise
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/
+
+# Local state / temp
+/tmp/
+*.log
