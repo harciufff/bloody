@@ -6,7 +6,7 @@ namespace bloody
 pub enum Mode { Normal, Insert, Visual, VisualBlock }
 
 @derive(Copy, Eq)
-pub enum Overlay { None, Dashboard, Cmdline, Picker }
+pub enum Overlay { None, Dashboard, Cmdline, Picker, NamePrompt }
 
 pub struct Snapshot {
     pub lines: Vec<str>

@@ -112,7 +112,7 @@ pub fn draw_tabs(mut b: batatui.Buffer, rect: batatui.Rect, names: Vec<str>, act
         let used = b.write(batatui.rect(x, rect.y, min_u64(label.len(), limit - x), 1), label, st)
         x += used
         if x < limit {
-            let _ = b.write(batatui.rect(x, rect.y, 1, 1), "│", theme.dim())
+            let _ = b.write(batatui.rect(x, rect.y, 1, 1), "│", theme.statusbar_muted())
             x += 1
         }
     }

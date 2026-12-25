@@ -22,6 +22,7 @@ pub struct App {
     pub diag_errors: u64 = 0
     pub diag_warnings: u64 = 0
     pub body_area: batatui.Rect = batatui.Rect {}
+    pub name_input: str = ""
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
@@ -62,10 +63,26 @@ pub fn App.new_file(mut app: App) {
     App.flush_current(mut app)
     app.editor.buffer = Buffer.empty()
     app.editor.has_file = true
+    app.editor.overlay = .NamePrompt
+    app.editor.mode = .Normal
+    app.name_input = ""
+    app.view = ViewState.new()
+    app.editor.message = ""
+}
+
+pub fn App.confirm_new_file(mut app: App) {
+    let name = app.name_input.trim().clone()
+    app.name_input = ""
+    if name.is_empty() {
+        app.editor.overlay = .Dashboard
+        app.editor.has_file = false
+        app.editor.buffer = Buffer.empty()
+        return
+    }
+    app.editor.buffer.path = .Some(name)
     app.editor.overlay = .None
     app.editor.mode = .Insert
-    app.view = ViewState.new()
-    app.editor.message = "new file"
+    app.editor.message = ""
 }
 
 pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
@@ -266,6 +283,22 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         }
         return
     }
+    if app.editor.overlay is .NamePrompt {
+        if key == "\x1b" {
+            app.name_input = ""
+            app.editor.overlay = .Dashboard
+            app.editor.has_file = false
+            app.editor.buffer = Buffer.empty()
+            return
+        }
+        if key == "\r" || key == "\n" { App.confirm_new_file(mut app); return }
+        if key == "\x7f" {
+            if app.name_input.len() > 0 { app.name_input = drop_last_grapheme(app.name_input.clone()) }
+            return
+        }
+        if key.len() > 0 && key.byte(0) >= 32 { app.name_input.push(key.clone()) }
+        return
+    }
     if app.editor.overlay is .Cmdline {
         if key == "\x1b" {
             app.editor.overlay = .None
@@ -408,6 +441,26 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         }
     }
 
+    if app.editor.overlay is .NamePrompt {
+        let w = min_u(44, body.w)
+        let h: u64 = 3
+        let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
+        frame.buffer.paint(box_area, theme.base())
+        let block = batatui.Block {
+            title: " New file "
+            kind: .Rounded
+            border_style: theme.border()
+            title_style: theme.accent()
+            style: theme.base()
+        }
+        frame.render_widget(block, box_area)
+        let inner = block.inner(box_area)
+        if inner.h > 0 {
+            let ir = inner.row(0)
+            frame.buffer.paint(ir, theme.base())
+            let _ = frame.buffer.write(ir, " ${app.name_input}▏", theme.base())
+        }
+    }
     if app.editor.overlay is .Picker {
         draw_picker(mut frame, app, body)
     }
