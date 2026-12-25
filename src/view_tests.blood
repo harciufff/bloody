@@ -46,8 +46,9 @@ test "view highlights cursors and selection" {
     let cell_cur = f.buffer.cells[f.buffer.index(4 + 0, 0)]
     let cell_cur2 = f.buffer.cells[f.buffer.index(4 + 2, 0)]
     assert cell_sel.style.bg == theme.selected().bg
-    assert cell_cur.style.bg == theme.cursor().bg
-    assert cell_cur2.style.bg == theme.cursor_secondary().bg
+    // in Visual mode no block cursor: only selection is highlighted
+    assert cell_cur.style.bg != theme.cursor().bg
+    assert cell_cur2.style.bg != theme.cursor_secondary().bg
 }
 
 test "view block selection paints rectangle" {
