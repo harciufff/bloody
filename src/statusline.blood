@@ -52,16 +52,15 @@ pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, w
     let used = b.write(badge_area, badge, badge_st)
     x += used
 
-    // file name + dirty dot
+    // file name + [edited] marker
     let fname = "  ${e.buffer.name()}"
-    let dirty = if e.buffer.dirty { " ●" } else { "" }
-    let name_w = min_u64(fname.len() + dirty.len(), rect.w - (x - rect.x))
-    let nst = if e.buffer.dirty { theme.accent() } else { theme.statusbar_bg() }
+    let name_w = min_u64(fname.len(), rect.w - (x - rect.x))
     let name_area = batatui.rect(x, y, name_w, 1)
     let used2 = b.write(name_area, fname, theme.statusbar_bg())
     x += used2
-    if !dirty.is_empty() && x < rect.right() {
-        let _ = b.write(batatui.rect(x, y, 2, 1), dirty, nst)
+    if e.buffer.dirty && x + 9 < rect.right() {
+        let dirty_st = batatui.Style { fg: .Rgb(255, 66, 88), bg: .Rgb(42, 22, 38), add: batatui.BOLD }
+        let _ = b.write(batatui.rect(x, y, 9, 1), " [edited]", dirty_st)
     }
 
     // right side: diagnostics, lsp, position, cursors
