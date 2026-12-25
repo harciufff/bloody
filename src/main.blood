@@ -249,7 +249,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     if app.editor.overlay is .Picker {
         if key == "\x1b" {
-            app.editor.overlay = .None
+            app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
             app.editor.mode = .Normal
             app.results = []
             app.query = ""
