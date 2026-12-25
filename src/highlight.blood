@@ -27,11 +27,11 @@ pub fn style_for(tone: syntax.Tone) -> batatui.Style {
         .Plain => theme.base(),
         .Space => theme.base(),
         .Keyword => tone_style(theme.red(), batatui.BOLD),
-        .StringLit => tone_style(theme.red_dim(), 0u64),
+        .StringLit => tone_style(theme.pink(), 0u64),
         .Comment => tone_style(theme.gray_dim(), batatui.ITALIC),
-        .Number => tone_style(theme.red(), 0u64),
-        .Type => tone_style(theme.fg(), batatui.BOLD),
-        .Function => tone_style(theme.red(), 0u64),
+        .Number => tone_style(theme.amber(), 0u64),
+        .Type => tone_style(theme.amber(), batatui.BOLD),
+        .Function => tone_style(theme.lavender(), 0u64),
         .Property => tone_style(theme.fg(), 0u64),
         .Parameter => tone_style(theme.fg(), 0u64),
         .Variable => tone_style(theme.fg(), 0u64),
@@ -40,7 +40,7 @@ pub fn style_for(tone: syntax.Tone) -> batatui.Style {
         .Punctuation => tone_style(theme.gray(), 0u64),
         .Addition => tone_style(theme.red(), 0u64),
         .Deletion => tone_style(theme.red_dim(), 0u64),
-        .Info => tone_style(theme.gray(), 0u64),
+        .Info => tone_style(theme.lavender(), 0u64),
     }
 }
 

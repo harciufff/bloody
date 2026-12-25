@@ -22,7 +22,7 @@ test "highlight keyword uses Blood red bold and preserves full line text" {
     for s in spans {
         if s.content == "pub" || s.content == "fn" {
             saw_keyword = true
-            assert s.style.fg == theme.red()
+            assert s.style.fg == theme.amber()
             assert s.style.bg == theme.bg()
             assert s.style.add == batatui.BOLD
         }
@@ -56,7 +56,7 @@ test "highlight keeps cross-line state for block comments" {
     for s in all[2u64] {
         if s.content == "1u64" {
             saw_number = true
-            assert s.style.fg == theme.red()
+            assert s.style.fg == theme.amber()
         }
     }
     assert saw_number
