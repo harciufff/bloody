@@ -421,8 +421,11 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         draw_tabs(mut frame.buffer, rows[0], mut_tabs, cur_name)
     }
 
-    let spans_cache: Vec<Vec<batatui.Span>> = highlight_buffer(app.editor.buffer)
-    let panes = app.layout.rects(body)
+    if bare {
+        frame.buffer.paint(body, theme.base())
+    }
+    let spans_cache: Vec<Vec<batatui.Span>> = if bare { [] } else { highlight_buffer(app.editor.buffer) }
+    let panes = if bare { [] } else { app.layout.rects(body) }
     for pane in panes {
         let sel: Option<Selection> = if app.editor.mode is .Visual {
             .Some(Selection.linear(app.editor.anchor, Buffer.primary_cursor(app.editor.buffer)))
