@@ -424,9 +424,8 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         }
         frame.render_widget(frame_block, area)
     }
-    let rows = batatui.split(inner_area, .Vertical, [.Length(1), .Length(1), .Min(0), .Length(1), .Length(1)], 0)
-    let body = rows[2]
-    frame.buffer.paint(rows[1], theme.base())
+    let rows = batatui.split(inner_area, .Vertical, [.Length(3), .Min(0), .Length(1), .Length(1)], 0)
+    let body = rows[1]
     app.body_area = body
     let bare = app.editor.overlay is .Picker || app.editor.overlay is .NamePrompt
     if bare {
@@ -491,20 +490,20 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         draw_picker(mut frame, app, body)
     }
 
-    if rows[3].h > 0 {
-        frame.buffer.paint(rows[3], theme.cmdline())
+    if rows[2].h > 0 {
+        frame.buffer.paint(rows[2], theme.cmdline())
         if app.editor.overlay is .Cmdline {
-            let _ = frame.buffer.write(rows[3], "> ${app.cmdline}", theme.cmdline())
+            let _ = frame.buffer.write(rows[2], "> ${app.cmdline}", theme.cmdline())
         } else if !app.editor.message.is_empty() {
-            let _ = frame.buffer.write(rows[3], app.editor.message.clone(), theme.cmdline())
+            let _ = frame.buffer.write(rows[2], app.editor.message.clone(), theme.cmdline())
         }
     }
-    if rows[4].h > 0 {
+    if rows[3].h > 0 {
         if bare {
-            frame.buffer.paint(rows[4], theme.base())
+            frame.buffer.paint(rows[3], theme.base())
         } else {
             let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
-            draw(mut frame.buffer, rows[4], app.editor, app.diag_errors, app.diag_warnings, lsp)
+            draw(mut frame.buffer, rows[3], app.editor, app.diag_errors, app.diag_warnings, lsp)
         }
     }
 }
