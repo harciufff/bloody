@@ -8,7 +8,9 @@ pub fn render(e: Editor, errors: u64, warnings: u64, lsp: str) -> str {
     let dirty = if e.buffer.dirty { " [+]" } else { "" }
     let diag = "${errors}/${warnings}"
     let msg = e.message.clone()
-    let base = "-- ${Mode.name(e.mode)} -- | ${e.buffer.name()}$dirty | Ln ${cur.row+1} Col ${cur.col+1} | cursori: ${e.buffer.cursor_count()} | diagnostici: $diag | LSP: $lsp"
+    let shown = Editor.cmd_display(e)
+    let pend = if shown.is_empty() { "" } else { "${shown} | " }
+    let base = "-- ${Mode.name(e.mode)} -- | ${e.buffer.name()}$dirty | Ln ${cur.row+1} Col ${cur.col+1} | cursori: ${e.buffer.cursor_count()} | ${pend}diagnostici: $diag | LSP: $lsp"
     if msg.is_empty() { base } else { "$base | $msg" }
 }
 
@@ -30,7 +32,7 @@ test "status line reflects mode change" {
 
 // --- styled status bar (LazyVim-style segments) ---
 
-pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, warnings: u64, lsp: str) {
+pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, warnings: u64, lsp: str, pending: str) {
     if rect.empty() { return }
     b.paint(rect, theme.statusbar_bg())
     let y = rect.y
@@ -56,13 +58,18 @@ pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, w
         let _ = b.write(batatui.rect(x, y, 9, 1), " [edited]", dirty_st)
     }
 
-    // right side: diagnostics, lsp, position, cursors
+    // right side: pending keys (showcmd), diagnostics, lsp, position
+    let p_txt = if pending.is_empty() { "    " } else { " ${pending} " }
     let d_txt = " ${errors}E ${warnings}W "
     let l_txt = if lsp.is_empty() { " LSP off " } else { " LSP ${lsp} " }
     let pos = " Ln ${cur.row+1}, Col ${cur.col+1} "
-    let total = d_txt.len() + l_txt.len() + pos.len() + 6
+    let total = p_txt.len() + d_txt.len() + l_txt.len() + pos.len() + 9
     if rect.w > total + 14 {
         let mut_x = rect.right() - total
+        let _ = b.write(batatui.rect(mut_x, y, p_txt.len(), 1), p_txt, theme.statusbar_bg())
+        mut_x += p_txt.len()
+        let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
+        mut_x += 3
         let d1 = b.write(batatui.rect(mut_x, y, d_txt.len(), 1), d_txt, if errors > 0 { theme.diag_error() } else { theme.diag_ok() })
         mut_x += d1
         let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
@@ -80,12 +87,25 @@ test "styled status draw puts mode badge and filename" {
     let e = Editor.from_text(.Some("main.blood"), "x")
     let area = batatui.rect(0, 0, 100, 1)
     let buf = batatui.Buffer.new(area)
-    draw(mut buf, area, e, 1, 2, "blood")
+    draw(mut buf, area, e, 1, 2, "blood", "")
     let plain = buf.plain()
     assert plain.contains("NORMAL")
     assert plain.contains("main.blood")
     assert plain.contains("1E 2W")
     assert plain.contains("LSP blood")
+}
+
+test "styled status draw shows pending keys left of diagnostics" {
+    let e = Editor.from_text(.Some("main.blood"), "x")
+    let area = batatui.rect(0, 0, 100, 1)
+    let buf = batatui.Buffer.new(area)
+    draw(mut buf, area, e, 0, 0, "off", "dg")
+    let plain = buf.plain()
+    assert plain.contains("dg  │  0E 0W")
+
+    let buf2 = batatui.Buffer.new(area)
+    draw(mut buf2, area, e, 0, 0, "off", "<Down>")
+    assert buf2.plain().contains("<Down>  │  0E 0W")
 }
 
 pub fn draw_tabs(mut b: batatui.Buffer, rect: batatui.Rect, names: Vec<str>, active: str) {

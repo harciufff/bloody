@@ -107,6 +107,24 @@ pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     app.editor.message = ""
 }
 
+pub fn App.go_home(mut app: App) {
+    // An unsaved unnamed buffer has no cache key to come back to: keep it loaded.
+    if app.editor.buffer.path is .None && app.editor.buffer.dirty {
+        app.editor.message = "E: unsaved new buffer (use :w name)"
+        return
+    }
+    App.flush_current(mut app)
+    app.editor.buffer = Buffer.empty()
+    app.editor.has_file = false
+    app.editor.overlay = .Dashboard
+    app.editor.mode = .Normal
+    app.editor.pending = ""
+    app.editor.message = ""
+    app.editor.anchor = Cursor { row: 0, col: 0 }
+    app.editor.undo_stack.clear()
+    app.editor.redo_stack.clear()
+}
+
 pub fn App.cycle_buffer(mut app: App, delta: i64) needs { std.sys.Env, std.sys.Fs } {
     App.flush_current(mut app)
     let n = app.buffer_names.len()
@@ -153,25 +171,59 @@ pub fn App.open_picker(mut app: App) needs { std.sys.Fs } {
     App.refresh_picker(mut app)
 }
 
+pub fn App.unsaved_names(mut app: App) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur_name = app.editor.buffer.name()
+    if app.editor.has_file && app.editor.buffer.dirty { out.push(cur_name.clone()) }
+    for i in 0..app.buffer_names.len() {
+        let n = app.buffer_names[i].clone()
+        if n == cur_name { continue }
+        let b = app.buffers.get_cloned(n.clone())
+        match b {
+            .Some(bb) => { if bb.dirty { out.push(n) } }
+            .None => {}
+        }
+    }
+    out
+}
+
+pub fn App.has_unsaved(mut app: App) -> bool {
+    App.unsaved_names(mut app).len() > 0
+}
+
+pub fn App.unsaved_warning(mut app: App) -> str {
+    let names = App.unsaved_names(mut app)
+    if names.is_empty() { return "" }
+    let joined = std.text.join(names, ", ")
+    "E: unsaved: $joined (reopen with :e <name>, then save with :w)"
+}
+
+pub fn App.quit_blocked(mut app: App) -> bool {
+    if App.has_unsaved(mut app) {
+        app.editor.message = "E: unsaved changes (use :w to save or :q! to discard)"
+        return true
+    }
+    false
+}
+
 pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
     app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
-    if cmd == "q" {
-        if app.editor.buffer.dirty && app.editor.has_file {
-            app.editor.message = "E: unsaved changes (use :q!)"
-            return
-        }
+    if cmd == "q" || cmd == "qa" {
+        if App.quit_blocked(mut app) { return }
         app.quit = true
         return
     }
-    if cmd == "q!" || cmd == "qa" || cmd == "qa!" { app.quit = true; return }
+    if cmd == "q!" || cmd == "qa!" { app.quit = true; return }
     if cmd == "w" { App.save_file(mut app); return }
     if cmd == "wq" || cmd == "wq!" {
         App.save_file(mut app)
+        if cmd == "wq" && app.editor.buffer.dirty { return }
         app.quit = true
         return
     }
+    if cmd == "home" || cmd == "h" { App.go_home(mut app); return }
     if cmd == "bd" { App.close_buffer(mut app); return }
     if cmd == "bnext" { App.cycle_buffer(mut app, 1); return }
     if cmd == "bprev" { App.cycle_buffer(mut app, -1); return }
@@ -296,14 +348,16 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     if app.editor.overlay is .Dashboard {
         match command_for(key) {
-            .Quit => app.quit = true
+            .Quit => {
+                if !App.quit_blocked(mut app) { app.quit = true }
+            }
             .NewFile => App.new_file(mut app)
             .Down => app.dash.down()
             .Up => app.dash.up()
             .Select => {
                 if app.dash.selected == 0 { App.open_picker(mut app) }
                 else if app.dash.selected == 1 { App.new_file(mut app) }
-                else { app.quit = true }
+                else { if !App.quit_blocked(mut app) { app.quit = true } }
             }
             .Finder => App.open_picker(mut app)
             .Cmdline => {
@@ -323,13 +377,18 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         app.editor.message = ""
         return
     }
-    if app.editor.mode is .Normal && key == "H" { App.cycle_buffer(mut app, -1); return }
-    if app.editor.mode is .Normal && key == "L" { App.cycle_buffer(mut app, 1); return }
+    if app.editor.mode is .Normal && key == "H" { app.editor.last_cmd = "H"; App.cycle_buffer(mut app, -1); return }
+    if app.editor.mode is .Normal && key == "L" { app.editor.last_cmd = "L"; App.cycle_buffer(mut app, 1); return }
     Editor.handle(mut app.editor, key)
     App.sync_clipboard(mut app)
 }
 
 pub fn App.handle_ctrl_w(mut app: App, key: str) {
+    if key == "s" || key == "v" || key == "c" || key == "o" || key == "h" || key == "j" || key == "k" || key == "l" || key == "+" || key == "-" {
+        app.editor.last_cmd = "^W${key}"
+    } else {
+        app.editor.last_cmd = ""
+    }
     match key {
         "s" => {
             let id = app.layout.create(.Horizontal)
@@ -365,20 +424,28 @@ pub fn App.handle_ctrl_w(mut app: App, key: str) {
 
 // --- rendering ---
 
+priv fn message_style(msg: str, fallback: batatui.Style) -> batatui.Style {
+    if msg.starts_with("E:") { theme.accent() } else { fallback }
+}
+
 pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let area = frame.buffer.area
     let cmd_from_dash = app.editor.overlay is .Cmdline && !app.editor.has_file
     if app.editor.overlay is .Dashboard || cmd_from_dash {
         draw_dashboard(mut frame, app.dash)
-        if app.editor.overlay is .Cmdline || !app.editor.message.is_empty() {
+        let warning = App.unsaved_warning(mut app)
+        if app.editor.overlay is .Cmdline || !app.editor.message.is_empty() || !warning.is_empty() {
             let drows = batatui.split(area, .Vertical, [.Min(0), .Length(1)], 0)
             let line_row = drows[1]
             frame.buffer.clear(line_row)
             frame.buffer.paint(line_row, theme.cmdline())
             if app.editor.overlay is .Cmdline {
                 let _ = frame.buffer.write(line_row, "> ${app.cmdline}", theme.base())
+            } else if !app.editor.message.is_empty() {
+                let st = message_style(app.editor.message.clone(), theme.muted())
+                let _ = frame.buffer.write(line_row, " ${app.editor.message}", st)
             } else {
-                let _ = frame.buffer.write(line_row, " ${app.editor.message}", theme.muted())
+                let _ = frame.buffer.write(line_row, " ${warning}", theme.accent())
             }
         }
         return
@@ -477,7 +544,8 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         if app.editor.overlay is .Cmdline {
             let _ = frame.buffer.write(rows[3], "> ${app.cmdline}", theme.cmdline())
         } else if !app.editor.message.is_empty() {
-            let _ = frame.buffer.write(rows[3], app.editor.message.clone(), theme.cmdline())
+            let st = message_style(app.editor.message.clone(), theme.cmdline())
+            let _ = frame.buffer.write(rows[3], app.editor.message.clone(), st)
         }
     }
     if rows[4].h > 0 {
@@ -485,7 +553,8 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
             frame.buffer.paint(rows[4], theme.base())
         } else {
             let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
-            draw(mut frame.buffer, rows[4], app.editor, app.diag_errors, app.diag_warnings, lsp)
+            let pend = if app.ctrl_w { "^W" } else { Editor.cmd_display(app.editor) }
+            draw(mut frame.buffer, rows[4], app.editor, app.diag_errors, app.diag_warnings, lsp, pend)
         }
     }
 }
@@ -787,5 +856,102 @@ test "visual yank copies selection to register" {
     app.editor.buffer.cursors[0] = Cursor { row: 0, col: 3 }
     Editor.handle(mut app.editor, "d")
     assert app.editor.buffer.lines[0] == "adef"
+}
+
+test "go home returns to the dashboard keeping the buffer" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    app.editor.overlay = .None
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abcdef")
+    app.editor.mode = .Visual
+    App.go_home(mut app)
+    assert app.editor.overlay == .Dashboard
+    assert app.editor.mode == .Normal
+    assert !app.quit
+    assert !app.editor.has_file
+    assert Buffer.text(app.editor.buffer) == ""
+    assert app.buffer_names.contains("x.txt")
+    assert Buffer.text(app.buffers.get_cloned("x.txt") ?? Buffer.empty()) == "abcdef"
+
+    // unsaved unnamed buffer: stay loaded, no dashboard
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.empty()
+    app.editor.buffer.dirty = true
+    App.go_home(mut app)
+    assert app.editor.overlay == .None
+    assert app.editor.has_file
+    assert app.editor.message == "E: unsaved new buffer (use :w name)"
+
+    // once clean it unloads like any other buffer
+    app.editor.buffer.dirty = false
+    App.go_home(mut app)
+    assert app.editor.overlay == .Dashboard
+    assert !app.editor.has_file
+}
+
+test "quit is blocked while unsaved changes exist" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc")
+    assert !App.quit_blocked(mut app)
+    assert app.editor.message == ""
+
+    app.editor.buffer.dirty = true
+    assert App.quit_blocked(mut app)
+    assert app.editor.message == "E: unsaved changes (use :w to save or :q! to discard)"
+
+    // a dirty buffer held only in cache (e.g. after :home) also blocks
+    app.editor.buffer = Buffer.empty()
+    app.editor.has_file = false
+    app.editor.message = ""
+    let cached = Buffer.from_text(.Some("y.txt"), "yy")
+    cached.dirty = true
+    app.buffer_names.push("y.txt")
+    app.buffers.insert("y.txt", cached)
+    assert App.quit_blocked(mut app)
+}
+
+test "dashboard shows persistent unsaved warning with file names" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        view: ViewState.new()
+        quit: false
+    }
+    assert App.unsaved_warning(mut app) == ""
+
+    let cached = Buffer.from_text(.Some("y.txt"), "yy")
+    cached.dirty = true
+    app.buffer_names.push("y.txt")
+    app.buffers.insert("y.txt", cached)
+    assert App.unsaved_warning(mut app) == "E: unsaved: y.txt (reopen with :e <name>, then save with :w)"
+
+    let cached2 = Buffer.from_text(.Some("z.txt"), "zz")
+    cached2.dirty = true
+    app.buffer_names.push("z.txt")
+    app.buffers.insert("z.txt", cached2)
+    assert App.unsaved_warning(mut app) == "E: unsaved: y.txt, z.txt (reopen with :e <name>, then save with :w)"
+
+    let area = batatui.rect(0, 0, 80, 12)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    assert f.buffer.plain().contains("E: unsaved: y.txt")
+}
+
+test "E: messages use the accent style everywhere" {
+    assert message_style("E: unsaved changes", theme.muted()).fg == theme.accent().fg
+    assert message_style("written", theme.muted()).fg == theme.muted().fg
+    assert message_style("written", theme.cmdline()).fg == theme.cmdline().fg
 }
 

@@ -46,9 +46,11 @@ test "view highlights cursors and selection" {
     let cell_cur = f.buffer.cells[f.buffer.index(4 + 0, 0)]
     let cell_cur2 = f.buffer.cells[f.buffer.index(4 + 2, 0)]
     assert cell_sel.style.bg == theme.selected().bg
-    // in Visual mode no block cursor: only selection is highlighted
+    // in Visual mode no block cursor on the primary cell: only selection highlighted
     assert cell_cur.style.bg != theme.cursor().bg
-    assert cell_cur2.style.bg != theme.cursor_secondary().bg
+    // secondary cursor restyles its cell but preserves the glyph
+    assert cell_cur2.style.bg == theme.cursor_secondary().bg
+    assert cell_cur2.symbol == "c"
 }
 
 test "view block selection paints rectangle" {
@@ -108,7 +110,7 @@ test "visual block selection paints rectangle with selected bg" {
     assert f.buffer.cells[f.buffer.index(4 + 0, 1)].style.bg == theme.base().bg
 }
 
-test "insert multi-cursor draws cursor bars on secondary rows" {
+test "insert multi-cursor draws no fake cursors on secondary rows" {
     let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef\nghi")
     buf.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 2 }, Cursor { row: 2, col: 1 }]
     let v = BufferView.from_buffer(buf, .Insert)
@@ -116,15 +118,16 @@ test "insert multi-cursor draws cursor bars on secondary rows" {
     let f = batatui.Terminal {}.frame(area)
     let st = ViewState.new()
     f.render_stateful_widget(v, area, mut st)
-    // primary cursor bar is placed by the caller; secondary rows show '│'
-    assert f.buffer.plain().contains("│")
-    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].symbol == "│"
-    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "│"
+    // Neovim block-insert style: no fake bar glyphs, no cell restyle, text unshifted
+    assert !f.buffer.plain().contains("│")
     assert f.buffer.cells[f.buffer.index(4 + 1, 0)].symbol == "b"
-    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].style.fg == theme.cursor_bar().fg
+    assert f.buffer.cells[f.buffer.index(4 + 2, 0)].symbol == "c"
+    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].symbol == "f"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "h"
+    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].style.bg == theme.base().bg
 }
 
-test "visual block then insert draws bars on all block rows" {
+test "visual block then insert draws no fake cursors on block rows" {
     let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nghijkl\nmnopqr")
     let v = BufferView.from_buffer(buf, .Insert)
     v.selection = .Some(Selection.block(Cursor { row: 0, col: 1 }, Cursor { row: 2, col: 2 }))
@@ -133,8 +136,10 @@ test "visual block then insert draws bars on all block rows" {
     let f = batatui.Terminal {}.frame(area)
     let st = ViewState.new()
     f.render_stateful_widget(v, area, mut st)
-    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].symbol == "│"
-    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "│"
-    // selection still painted underneath on block rows
+    assert !f.buffer.plain().contains("│")
+    assert f.buffer.cells[f.buffer.index(4 + 1, 0)].symbol == "b"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].symbol == "h"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "n"
+    // selection painted at the original columns, no shift
     assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.selected().bg
 }

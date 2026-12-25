@@ -177,7 +177,7 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
             frame.buffer.paint(batatui.rect(cx, cy, clear_w, 7), bloody.theme.base())
         }
     }
-    let wine_st = batatui.Style { fg: .Rgb(128, 46, 66), bg: .Rgb(10, 10, 10) }
+    let wine_st = batatui.Style { fg: bloody.theme.wine(), bg: bloody.theme.bg() }
     if area.w >= 96 && area.h >= 20 {
         let lx = if mx0 > 30 { mx0 - 30 } else { 1 }
         let left = batatui.rect(lx, area.y, 26, area.h)

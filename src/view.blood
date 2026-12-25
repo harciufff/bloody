@@ -185,13 +185,15 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w == 0 { continue }
             let col = if c.col < text_w { c.col } else if text_w > 0 { text_w - 1 } else { 0 }
             if w.mode is .Insert {
-                // Primary cursor: real terminal bar placed by the caller.
-                // Secondary cursors (multi-line insert): thin bar on each line.
-                if ci > 0 { b.set(text_x + col, y, "│", theme.cursor_bar()) }
+                // No cursors drawn here: the primary cursor is the real
+                // terminal bar placed by the caller; secondary rows show
+                // no fake cursor (Neovim block-insert style) — typed text
+                // appears live on every block line instead.
             } else {
                 if selecting {
-                    // Visual/Visual-Block: no block cursor over the selection.
-                    if ci > 0 { b.set(text_x + col, y, "│", theme.cursor_bar()) }
+                    // Visual/Visual-Block: no block cursor over the selection;
+                    // secondary cursors restyle their cell, glyph preserved.
+                    if ci > 0 { b.paint(batatui.rect(text_x + col, y, 1, 1), theme.cursor_secondary()) }
                 } else {
                     let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
                     b.paint(batatui.rect(text_x + col, y, 1, 1), st)
