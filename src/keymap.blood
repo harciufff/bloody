@@ -68,8 +68,6 @@ pub fn bindings() -> Vec<Binding> {
         Binding { keys: "\x12", cmd: .Redo, label: "redo" }
         Binding { keys: "v", cmd: .Visual, label: "visual" }
         Binding { keys: "\x16", cmd: .VisualBlock, label: "visual block" }
-        Binding { keys: "\x0e", cmd: .CursorBelow, label: "cursor below" }
-        Binding { keys: "\x18", cmd: .CursorAbove, label: "cursor above" }
         Binding { keys: "\x17s", cmd: .SplitH, label: "split horizontal" }
         Binding { keys: "\x17v", cmd: .SplitV, label: "split vertical" }
         Binding { keys: "\x17c", cmd: .ClosePane, label: "close pane" }

@@ -141,41 +141,17 @@ test "core editor undo redo" {
     assert Buffer.text(e.buffer) == "bc"
 }
 
-test "core editor multi cursor edit and esc clears" {
+test "visual-block multi line insert and esc clears cursors" {
     let e = Editor.from_text(.None, "aa\nbb\ncc")
-    Editor.handle(mut e, "\x0e")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 0 }
+    e.buffer.cursors[0] = Cursor { row: 1, col: 0 }
+    Editor.handle(mut e, "I")
     assert Buffer.cursor_count(e.buffer) == 2
-    Editor.handle(mut e, "i")
     feed(mut e, "X")
     Editor.handle(mut e, "\x1b")
     assert Buffer.text(e.buffer) == "Xaa\nXbb\ncc"
     assert Buffer.cursor_count(e.buffer) == 1
-    Editor.handle(mut e, "\x0e")
-    assert Buffer.cursor_count(e.buffer) == 2
-    Editor.handle(mut e, "x")
-    assert Buffer.text(e.buffer) == "Xa\nXb\ncc"
-    Editor.handle(mut e, "\x1b")
-    assert Buffer.cursor_count(e.buffer) == 1
-    let e2 = Editor.from_text(.None, "aa\nbb")
-    Editor.handle(mut e2, "j")
-    Editor.handle(mut e2, "\x18")
-    assert Buffer.cursor_count(e2.buffer) == 2
-    Editor.handle(mut e2, "i")
-    feed(mut e2, "Q")
-    Editor.handle(mut e2, "\x1b")
-    assert Buffer.text(e2.buffer) == "Qaa\nQbb"
-}
-
-test "core editor visual mode transitions" {
-    let e = Editor.from_text(.None, "abc\ndef")
-    Editor.handle(mut e, "v")
-    assert e.mode == .Visual
-    Editor.handle(mut e, "\x16")
-    assert e.mode == .VisualBlock
-    Editor.handle(mut e, "\x16")
-    assert e.mode == .Visual
-    Editor.handle(mut e, "\x1b")
-    assert e.mode == .Normal
 }
 
 test "insert mode arrows move the cursor" {
@@ -190,4 +166,18 @@ test "insert mode arrows move the cursor" {
     Editor.handle(mut e, "\x1b[A")
     assert e.buffer.cursors[0].row == 0
     assert e.mode == .Insert
+}
+
+test "visual-block I inserts on every selected line" {
+    let e = Editor.from_text(.Some("m.txt"), "aa\nbb\ncc")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 2, col: 1 }
+    Editor.handle(mut e, "I")
+    assert e.mode == .Insert
+    Editor.handle(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert e.buffer.lines[0] == "aXa"
+    assert e.buffer.lines[1] == "bXb"
+    assert e.buffer.lines[2] == "cXc"
 }

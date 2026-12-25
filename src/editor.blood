@@ -315,8 +315,6 @@ priv fn handle_normal(mut e: Editor, key: str) {
         "\x12" => { let _ = Editor.redo(mut e) }
         "v" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .Visual }
         "\x16" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .VisualBlock }
-        "\x0e" => { let _ = Buffer.add_cursor_below(mut e.buffer) }
-        "\x18" => { let _ = Buffer.add_cursor_above(mut e.buffer) }
         "\x1b" => {
             Buffer.clear_cursors(mut e.buffer)
             e.pending = ""
@@ -352,6 +350,25 @@ priv fn handle_insert(mut e: Editor, key: str) {
 }
 
 priv fn handle_visual(mut e: Editor, key: str) {
+    if key == "I" && e.mode is .VisualBlock {
+        let cur = Buffer.primary_cursor(e.buffer)
+        let r0 = if e.anchor.row < cur.row { e.anchor.row } else { cur.row }
+        let r1 = if e.anchor.row < cur.row { cur.row } else { e.anchor.row }
+        let col = if e.anchor.col < cur.col { e.anchor.col } else { cur.col }
+        let cs: Vec<Cursor> = []
+        for r in r0..=r1 {
+            if r >= e.buffer.lines.len() { break }
+            let l = e.buffer.lines[r].clone()
+            let c = l.floor_char_boundary(if col > l.len() { l.len() } else { col })
+            cs.push(Cursor { row: r, col: c })
+        }
+        if cs.len() > 0 {
+            Editor.push_undo(mut e)
+            e.buffer.cursors = move cs
+            e.mode = .Insert
+        }
+        return
+    }
     if key == "\x1b" {
         e.mode = .Normal
         e.pending = ""

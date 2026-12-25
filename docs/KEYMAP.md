@@ -20,7 +20,6 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `u` `Ctrl-R` | undo / redo |
 | `v` | Visual |
 | `Ctrl-V` | Visual-Block |
-| `Ctrl-N` `Ctrl-X` | aggiungi cursore sotto / sopra |
 | `/` | fuzzy finder (overlay) |
 | `:` | cmdline (overlay) |
 | `H` `L` | buffer precedente / successivo |
@@ -46,6 +45,7 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `h j k l` / motion | estendi selezione |
 | `d` `y` `c` | operatore sulla selezione |
 | `Ctrl-V` | passa tra Visual e Visual-Block |
+| `I` (in Visual-Block) | inserisci su tutte le righe selezionate |
 
 ## Cmdline (`:`)
 

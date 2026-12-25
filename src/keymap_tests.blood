@@ -17,7 +17,7 @@ test "keymap covers docs contract keys" {
     for b in bindings() { keys.push(b.keys.clone()) }
     for k in ["h", "j", "k", "l", "w", "b", "e", "gg", "G", "0", "$",
               "i", "a", "A", "I", "o", "O", "x", "dd", "yy", "cc",
-              "p", "P", "u", "\x12", "v", "\x16", "\x0e", "\x18",
+              "p", "P", "u", "\x12", "v", "\x16", "H", "L",
               "\x17s", "\x17v", "\x17c", "\x17o", ":"] {
         assert keys.contains(k)
     }
