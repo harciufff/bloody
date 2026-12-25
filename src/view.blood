@@ -60,6 +60,15 @@ priv fn digits(n: u64) -> u64 {
     d
 }
 
+priv fn patch_spans(spans: Vec<batatui.Span>) -> Vec<batatui.Span> {
+    let out: Vec<batatui.Span> = []
+    for sp in spans {
+        let st = sp.style.patch(batatui.Style { bg: theme.current_line_bg() })
+        out.push(batatui.Span { content: sp.content.clone(), style: st })
+    }
+    out
+}
+
 priv fn min_u64(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
 priv fn abs_diff(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
@@ -151,7 +160,12 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w > 0 {
                 let tr = batatui.rect(text_x, y, text_w, 1)
                 if i < w.spans.len() && w.spans[i].len() > 0 {
-                    let ln = batatui.Line { spans: w.spans[i].clone() }
+                    let use_spans = if !w.bare && i == primary.row {
+                        patch_spans(w.spans[i].clone())
+                    } else {
+                        w.spans[i].clone()
+                    }
+                    let ln = batatui.Line { spans: use_spans }
                     batatui.Line.render(ln, tr, mut b)
                 } else {
                     let line = w.lines[i].clone()
