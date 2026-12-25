@@ -493,7 +493,7 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     if rows[2].h > 0 {
         frame.buffer.paint(rows[2], theme.cmdline())
         if app.editor.overlay is .Cmdline {
-            let _ = frame.buffer.write(rows[2], ":${app.cmdline}", theme.cmdline())
+            let _ = frame.buffer.write(rows[2], "> ${app.cmdline}", theme.cmdline())
         } else if !app.editor.message.is_empty() {
             let _ = frame.buffer.write(rows[2], app.editor.message.clone(), theme.cmdline())
         }
