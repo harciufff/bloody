@@ -289,8 +289,9 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
             .Down => app.dash.down()
             .Up => app.dash.up()
             .Select => {
-                let p = app.dash.selected_path()
-                if p is .Some(path) { App.open(mut app, path) }
+                if app.dash.selected == 0 { App.open_picker(mut app) }
+                else if app.dash.selected == 1 { App.new_file(mut app) }
+                else { app.quit = true }
             }
             .Finder => App.open_picker(mut app)
             .Cmdline => {

@@ -18,17 +18,19 @@ pub fn Dashboard.new(move mru: Vec<str>) -> Dashboard {
     Dashboard { mru: move capped, selected: 0 }
 }
 
+pub const MENU_LEN: u64 = 3
+
 pub fn Dashboard.down(mut d: Dashboard) {
-    if d.mru.len() > 0 { d.selected = (d.selected + 1) % d.mru.len() }
+    d.selected = (d.selected + 1) % MENU_LEN
 }
 
 pub fn Dashboard.up(mut d: Dashboard) {
-    if d.mru.len() > 0 { d.selected = (d.selected + d.mru.len() - 1) % d.mru.len() }
+    d.selected = (d.selected + MENU_LEN - 1) % MENU_LEN
 }
 
-pub fn Dashboard.selected_path(d: Dashboard) -> Option<str> {
-    d.mru.get_cloned(d.selected)
-}
+pub fn menu_keys() -> Vec<str> { ["/", "n", "q"] }
+
+pub fn menu_labels() -> Vec<str> { ["Find File", "New File", "Quit"] }
 
 pub fn wordmark() -> str { "bloody" }
 
@@ -76,58 +78,33 @@ pub fn record_mru(path: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     let area = frame.buffer.area
     frame.buffer.paint(area, bloody.theme.base())
-    let rows = batatui.split(area, .Vertical, [.Length(1), .Min(0), .Length(1)], 0)
-    let _ = frame.buffer.write(rows[0], " ${wordmark()}", bloody.theme.accent())
-    frame.buffer.label(rows[0], "v0.1 ", .Right, bloody.theme.dim())
-
-    let body = rows[1]
-    if body.w >= 40 && body.h >= 6 {
-        let cols = batatui.split(body, .Horizontal, [.Percentage(50), .Percentage(50)], 1)
-        let recent = batatui.Block {
-            title: " recent files "
-            kind: .Rounded
-            border_style: bloody.theme.border()
-            title_style: bloody.theme.accent()
-            style: bloody.theme.base()
-        }
-        frame.render_widget(recent, cols[0])
-        let inner = recent.inner(cols[0])
-        if d.mru.is_empty() {
-            frame.buffer.label(inner.row(0), "no recent files", .Center, bloody.theme.dim())
-        } else {
-            for i in 0..min(d.mru.len(), inner.h) {
-                let st = if i == d.selected { bloody.theme.selected() } else { bloody.theme.base() }
-                let r = inner.row(i)
-                frame.buffer.paint(r, st)
-                frame.buffer.write(r, "${i+1}  ${d.mru[i]}", st)
-            }
-        }
-
-        let actions = batatui.Block {
-            title: " actions "
-            kind: .Rounded
-            border_style: bloody.theme.border()
-            title_style: bloody.theme.accent()
-            style: bloody.theme.base()
-        }
-        frame.render_widget(actions, cols[1])
-        let ai = actions.inner(cols[1])
-        let lines: Vec<str> = []
-        for b in dashboard_bindings() {
-            if b.label.is_empty() { continue }
-            let k = display_key(b.keys)
-            let padded = pad_right(k, 4)
-            if k.len() >= 4 { lines.push("$padded ${b.label}") }
-            else { lines.push("$padded${b.label}") }
-        }
-        for i in 0..min(ai.h, lines.len()) {
-            let st = if i == 0 { theme.base() } else { theme.muted() }
-            let _ = frame.buffer.write(ai.row(i), lines[i].clone(), st)
-        }
+    let keys = menu_keys()
+    let labels = menu_labels()
+    // layout: wordmark, blank, 3 items
+    let block_h: u64 = 6
+    let top = area.y + (area.h - block_h) / 2
+    // small centered wordmark
+    let wm = wordmark()
+    let wx = area.x + (area.w - wm.len()) / 2
+    if area.h > block_h {
+        let _ = frame.buffer.write(batatui.rect(wx, top, wm.len(), 1), wm, bloody.theme.accent())
     }
-
-    if rows[2].h > 0 {
-        frame.buffer.label(rows[2], " BLOOD v0.1 · hjkl/arrows move · i insert · : commands · q quit", .Center, bloody.theme.dim())
+    let menu_w: u64 = 18
+    let mx = area.x + (area.w - menu_w) / 2
+    for i in 0..MENU_LEN {
+        let y = top + 2 + i
+        if y >= area.bottom() { break }
+        let k = keys[i].clone()
+        let l = labels[i].clone()
+        let r = batatui.rect(mx, y, menu_w, 1)
+        if i == d.selected {
+            frame.buffer.paint(r, bloody.theme.selected())
+            let _ = frame.buffer.write(r, " ${k}  ${l}", bloody.theme.selected())
+        } else {
+            let _ = frame.buffer.write(batatui.rect(mx, y, 1, 1), " ", bloody.theme.base())
+            let _ = frame.buffer.write(batatui.rect(mx + 1, y, k.len(), 1), k, bloody.theme.accent())
+            let _ = frame.buffer.write(batatui.rect(mx + 4, y, l.len(), 1), l, bloody.theme.muted())
+        }
     }
 }
 
@@ -146,8 +123,8 @@ priv fn display_key(k: str) -> str {
     k.clone()
 }
 
-test "dashboard selection wraps" {
-    let d = Dashboard.new(["a", "b", "c"])
+test "dashboard selection wraps over menu" {
+    let d = Dashboard.new([])
     d.down()
     assert d.selected == 1
     d.down()
@@ -155,7 +132,6 @@ test "dashboard selection wraps" {
     assert d.selected == 0
     d.up()
     assert d.selected == 2
-    assert d.selected_path() is .Some("c")
 }
 
 test "dashboard renders wordmark and hints in 80x24" {
@@ -164,8 +140,8 @@ test "dashboard renders wordmark and hints in 80x24" {
     draw_dashboard(mut f, Dashboard.new(["src/main.blood", "docs/KEYMAP.md"]))
     let plain = f.buffer.plain()
     assert plain.contains("bloody")
-    assert plain.contains("recent")
-    assert plain.contains("src/main.blood")
-    assert plain.contains("new file")
-    assert plain.contains("q   quit")
+    assert plain.contains("Find File")
+    assert plain.contains("New File")
+    assert plain.contains("Quit")
+    assert !plain.contains("recent")
 }
