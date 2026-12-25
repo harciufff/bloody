@@ -68,8 +68,7 @@ pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, w
     let d_txt = " ${errors}E ${warnings}W "
     let l_txt = if lsp.is_empty() { " LSP off " } else { " LSP ${lsp} " }
     let pos = " Ln ${cur.row+1}, Col ${cur.col+1} "
-    let c_txt = " ${e.buffer.cursor_count()} cursors "
-    let total = d_txt.len() + l_txt.len() + pos.len() + c_txt.len() + 9
+    let total = d_txt.len() + l_txt.len() + pos.len() + 6
     if rect.w > total + 14 {
         let mut_x = rect.right() - total
         let d1 = b.write(batatui.rect(mut_x, y, d_txt.len(), 1), d_txt, if errors > 0 { theme.diag_error() } else { theme.diag_ok() })
@@ -82,9 +81,6 @@ pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, w
         mut_x += 3
         let d3 = b.write(batatui.rect(mut_x, y, pos.len(), 1), pos, theme.statusbar_bg())
         mut_x += d3
-        let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
-        mut_x += 3
-        let _ = b.write(batatui.rect(mut_x, y, c_txt.len(), 1), c_txt, theme.statusbar_muted())
     }
 }
 
