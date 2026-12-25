@@ -103,39 +103,25 @@ test "styled status draw puts mode badge and filename" {
 pub fn draw_tabs(mut b: batatui.Buffer, rect: batatui.Rect, names: Vec<str>, active: str) {
     if rect.empty() { return }
     b.paint(rect, theme.base())
-    let boxed = rect.h >= 3
-    let mid_y = if boxed { rect.y + 1 } else { rect.y }
     let x = rect.x
     let limit = rect.right()
     let cream = batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(90, 34, 54), add: batatui.BOLD }
-    let edge = batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(10, 10, 10) }
     for n in names {
         let name = short_name(n)
         let active_tab = n == active
         let label = " $name "
-        if boxed && active_tab {
-            let w = label.len() + 2
-            if x + w > limit { break }
-            let _ = b.write(batatui.rect(x, rect.y, 1, 1), "╭", edge)
-            for i in 0..w - 2 { let _ = b.write(batatui.rect(x + 1 + i, rect.y, 1, 1), "─", edge) }
-            let _ = b.write(batatui.rect(x + w - 1, rect.y, 1, 1), "╮", edge)
-            let _ = b.write(batatui.rect(x, mid_y, 1, 1), "│", edge)
-            let _ = b.write(batatui.rect(x + 1, mid_y, label.len(), 1), label, cream)
-            let _ = b.write(batatui.rect(x + w - 1, mid_y, 1, 1), "│", edge)
-            let _ = b.write(batatui.rect(x, rect.y + 2, 1, 1), "╰", edge)
-            for i in 0..w - 2 { let _ = b.write(batatui.rect(x + 1 + i, rect.y + 2, 1, 1), "─", edge) }
-            let _ = b.write(batatui.rect(x + w - 1, rect.y + 2, 1, 1), "╯", edge)
-            x += w + 1
+        let w = label.len() + if active_tab { 2u64 } else { 0u64 }
+        if x + w > limit { break }
+        if active_tab {
+            let _ = b.write(batatui.rect(x, rect.y, 1, 1), "▏", cream)
+            let _ = b.write(batatui.rect(x + 1, rect.y, label.len(), 1), label, cream)
+            let _ = b.write(batatui.rect(x + 1 + label.len(), rect.y, 1, 1), "▕", cream)
+            x += w
         } else {
-            if x + label.len() > limit { break }
-            let used = b.write(batatui.rect(x, mid_y, label.len(), 1), label, if active_tab { cream } else { theme.tab_inactive() })
+            let used = b.write(batatui.rect(x, rect.y, label.len(), 1), label, theme.tab_inactive())
             x += used
-            if active_tab {
-                let _ = b.write(batatui.rect(x, mid_y, 1, 1), "▏", cream)
-                x += 1
-            }
-            if x < limit { x += 1 }
         }
+        if x < limit { x += 1 }
     }
 }
 
