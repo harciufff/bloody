@@ -435,6 +435,7 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
             selection: sel
             mode: app.editor.mode
             spans: spans_cache.clone()
+            bare: bare
         }
         let vs = app.views.get_cloned(pane.id) ?? ViewState.new()
         let state = vs

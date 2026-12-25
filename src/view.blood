@@ -38,6 +38,7 @@ pub struct BufferView {
     pub selection: Option<Selection>
     pub mode: Mode
     pub spans: Vec<Vec<batatui.Span>> = []
+    pub bare: bool = false
 }
 
 pub fn BufferView.from_buffer(b: Buffer, mode: Mode) -> BufferView {
@@ -139,11 +140,11 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if i >= total { break }
             let r = area.row(disp)
             let y = r.y
-            let row_style = if i == primary.row { theme.current_line() } else { theme.base() }
+            let row_style = if !w.bare && i == primary.row { theme.current_line() } else { theme.base() }
             b.paint(r, row_style)
 
             let num = if i == primary.row { "${i + 1}" } else { "${abs_diff(i, primary.row)}" }
-            let num_style = if i == primary.row { theme.line_number_current() } else { theme.line_number() }
+            let num_style = if !w.bare && i == primary.row { theme.line_number_current() } else { theme.line_number() }
             let gutter_w = min_u64(num_w, r.w)
             let _ = b.write(batatui.rect(r.x, y, gutter_w, 1), pad_left(num, num_w), num_style)
 
