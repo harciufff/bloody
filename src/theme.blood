@@ -39,12 +39,12 @@ pub fn dim() -> batatui.Style {
 
 pub fn selected() -> batatui.Style {
     batatui.Style {
-        fg: .Rgb(255, 243, 236), bg: .Rgb(76, 31, 46), add: batatui.BOLD
+        fg: .Rgb(255, 243, 236), bg: .Rgb(42, 22, 38), add: batatui.BOLD
     }
 }
 
 pub fn cursor_bar() -> batatui.Style {
-    batatui.Style { fg: .Rgb(255, 66, 88), bg: .Rgb(10, 10, 10) }
+    batatui.Style { fg: .Rgb(255, 66, 88), bg: .Rgb(10, 10, 10), add: batatui.BOLD }
 }
 
 pub fn border() -> batatui.Style {
@@ -60,6 +60,7 @@ pub fn line_number_current() -> batatui.Style {
     batatui.Style { fg: .Rgb(255, 66, 88), bg: .Rgb(42, 22, 38), add: batatui.BOLD }
 }
 
+pub fn wine_bg() -> batatui.Color { .Rgb(42, 22, 38) }
 pub fn current_line_bg() -> batatui.Color { .Rgb(42, 22, 38) }
 
 pub fn current_line() -> batatui.Style {
@@ -100,7 +101,7 @@ pub fn mode_badge_visual() -> batatui.Style {
 }
 
 pub fn tab_active() -> batatui.Style {
-    batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(90, 34, 54), add: batatui.BOLD }
+    batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(42, 22, 38), add: batatui.BOLD }
 }
 
 pub fn tab_inactive() -> batatui.Style {

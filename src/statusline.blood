@@ -59,7 +59,7 @@ pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, w
     let used2 = b.write(name_area, fname, theme.statusbar_bg())
     x += used2
     if e.buffer.dirty && x + 9 < rect.right() {
-        let dirty_st = batatui.Style { fg: .Rgb(255, 66, 88), bg: .Rgb(42, 22, 38), add: batatui.BOLD }
+        let dirty_st = batatui.Style { fg: .Rgb(255, 66, 88), bg: theme.wine_bg(), add: batatui.BOLD }
         let _ = b.write(batatui.rect(x, y, 9, 1), " [edited]", dirty_st)
     }
 
@@ -100,7 +100,7 @@ pub fn draw_tabs(mut b: batatui.Buffer, rect: batatui.Rect, names: Vec<str>, act
     b.paint(rect, theme.base())
     let x = rect.x
     let limit = rect.right()
-    let cream = batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(90, 34, 54), add: batatui.BOLD }
+    let cream = theme.selected()
     for n in names {
         let name = short_name(n)
         let active_tab = n == active

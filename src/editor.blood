@@ -108,6 +108,8 @@ pub fn Editor.undo(mut e: Editor) -> bool {
     let s = e.undo_stack.pop() ?? fallback
     restore_snapshot(mut e, s)
     e.pending = ""
+    e.mode = .Normal
+    e.anchor = Buffer.primary_cursor(e.buffer)
     true
 }
 
@@ -119,6 +121,8 @@ pub fn Editor.redo(mut e: Editor) -> bool {
     let s = e.redo_stack.pop() ?? fallback
     restore_snapshot(mut e, s)
     e.pending = ""
+    e.mode = .Normal
+    e.anchor = Buffer.primary_cursor(e.buffer)
     true
 }
 
@@ -356,6 +360,26 @@ priv fn handle_insert(mut e: Editor, key: str) {
 }
 
 priv fn handle_visual(mut e: Editor, key: str) {
+    if key == "y" {
+        let cur = Buffer.primary_cursor(e.buffer)
+        Buffer.yank_range(mut e.buffer, e.anchor, cur)
+        e.mode = .Normal
+        return
+    }
+    if key == "d" || key == "x" {
+        Editor.push_undo(mut e)
+        let cur = Buffer.primary_cursor(e.buffer)
+        Buffer.delete_range(mut e.buffer, e.anchor, cur)
+        e.mode = .Normal
+        return
+    }
+    if key == "c" {
+        Editor.push_undo(mut e)
+        let cur = Buffer.primary_cursor(e.buffer)
+        Buffer.delete_range(mut e.buffer, e.anchor, cur)
+        e.mode = .Insert
+        return
+    }
     if key == "I" && e.mode is .VisualBlock {
         let cur = Buffer.primary_cursor(e.buffer)
         let r0 = if e.anchor.row < cur.row { e.anchor.row } else { cur.row }

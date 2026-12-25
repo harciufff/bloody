@@ -181,3 +181,18 @@ test "visual-block I inserts on every selected line" {
     assert e.buffer.lines[1] == "bXb"
     assert e.buffer.lines[2] == "cXc"
 }
+
+test "undo after visual block edit returns to normal text and redo reapplies" {
+    let e = Editor.from_text(.Some("v.txt"), "one\ntwo\nthree")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 0 }
+    e.buffer.cursors[0] = Cursor { row: 1, col: 0 }
+    Editor.handle(mut e, "d")
+    assert Buffer.text(e.buffer) == "two\nthree"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "one\ntwo\nthree"
+    assert e.mode == .Normal
+    assert Buffer.cursor_count(e.buffer) == 1
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "two\nthree"
+}

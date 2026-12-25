@@ -187,11 +187,11 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if w.mode is .Insert {
                 // Primary cursor: real terminal bar placed by the caller.
                 // Secondary cursors (multi-line insert): thin bar on each line.
-                if ci > 0 { b.set(text_x + col, y, "▏", theme.cursor_bar()) }
+                if ci > 0 { b.set(text_x + col, y, "│", theme.cursor_bar()) }
             } else {
                 if selecting {
                     // Visual/Visual-Block: no block cursor over the selection.
-                    if ci > 0 { b.set(text_x + col, y, "▏", theme.cursor_bar()) }
+                    if ci > 0 { b.set(text_x + col, y, "│", theme.cursor_bar()) }
                 } else {
                     let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
                     b.paint(batatui.rect(text_x + col, y, 1, 1), st)
