@@ -133,9 +133,33 @@ priv fn draw_art(mut b: batatui.Buffer, area: batatui.Rect, lines: Vec<str>, st:
     }
 }
 
+priv fn sea_tone(i: u64) -> batatui.Style {
+    match i % 3 {
+        0 => batatui.Style { fg: .Rgb(58, 20, 30), bg: .Rgb(10, 10, 10) }
+        1 => batatui.Style { fg: .Rgb(78, 26, 40), bg: .Rgb(10, 10, 10) }
+        _ => batatui.Style { fg: .Rgb(104, 36, 52), bg: .Rgb(10, 10, 10) }
+    }
+}
+
+priv fn draw_sea(mut b: batatui.Buffer, area: batatui.Rect) {
+    let glyphs = ["·", "⋅", "˙", "·", " "]
+    for y in 0..area.h {
+        for x in 0..area.w {
+            // gentle wave pattern, deterministic
+            let wave = ((x + (y / 2) * 3 + ((x * y) / 7) % 5) % 11)
+            let h = (x * 7 + y * 13 + wave) % 17
+            if h < 9 { continue }
+            let g = glyphs[(h / 3) % 5].clone()
+            if g == " " { continue }
+            b.set(area.x + x, area.y + y, g, sea_tone(h))
+        }
+    }
+}
+
 pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     let area = frame.buffer.area
     frame.buffer.paint(area, bloody.theme.base())
+    draw_sea(mut frame.buffer, area)
     let keys = menu_keys()
     let labels = menu_labels()
     // layout: wordmark, blank, 3 items
@@ -143,6 +167,16 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     let top = area.y + (area.h - block_h) / 2
     let menu_w0: u64 = 18
     let mx0 = area.x + (area.w - menu_w0) / 2
+    // clean panel behind the centered menu so the sea stays around it
+    if area.w > 40 {
+        let clear_w: u64 = 40
+        let cx = area.x + (area.w - clear_w) / 2
+        let cy = top
+        if cy + 7 <= area.bottom() {
+            frame.buffer.clear(batatui.rect(cx, cy, clear_w, 7))
+            frame.buffer.paint(batatui.rect(cx, cy, clear_w, 7), bloody.theme.base())
+        }
+    }
     let wine_st = batatui.Style { fg: .Rgb(128, 46, 66), bg: .Rgb(10, 10, 10) }
     if area.w >= 96 && area.h >= 20 {
         let lx = if mx0 > 30 { mx0 - 30 } else { 1 }
