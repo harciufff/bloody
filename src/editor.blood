@@ -314,6 +314,12 @@ priv fn handle_normal(mut e: Editor, key: str) {
         "u" => { let _ = Editor.undo(mut e) }
         "\x12" => { let _ = Editor.redo(mut e) }
         "v" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .Visual }
+        "V" => {
+            let c = Buffer.primary_cursor(e.buffer)
+            e.anchor = Cursor { row: c.row, col: 0 }
+            Buffer.set_cursor(mut e.buffer, c.row, e.buffer.lines[c.row].len())
+            e.mode = .Visual
+        }
         "\x16" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .VisualBlock }
         "\x1b" => {
             Buffer.clear_cursors(mut e.buffer)

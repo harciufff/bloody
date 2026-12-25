@@ -144,16 +144,17 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
         let text_x = area.x + min_u64(num_w + 1, area.w)
         let text_w = if area.w > num_w + 1 { area.w - num_w - 1 } else { 0 }
 
+        let selecting = w.mode is .Visual || w.mode is .VisualBlock
         for disp in 0..h {
             let i = top + disp
             if i >= total { break }
             let r = area.row(disp)
             let y = r.y
-            let row_style = if !w.bare && i == primary.row { theme.current_line() } else { theme.base() }
+            let row_style = if !w.bare && !selecting && i == primary.row { theme.current_line() } else { theme.base() }
             b.paint(r, row_style)
 
             let num = if i == primary.row { "${i + 1}" } else { "${abs_diff(i, primary.row)}" }
-            let num_style = if !w.bare && i == primary.row { theme.line_number_current() } else { theme.line_number() }
+            let num_style = if !w.bare && !selecting && i == primary.row { theme.line_number_current() } else { theme.line_number() }
             let gutter_w = min_u64(num_w, r.w)
             let _ = b.write(batatui.rect(r.x, y, gutter_w, 1), pad_left(num, num_w), num_style)
 
@@ -184,10 +185,17 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w == 0 { continue }
             let col = if c.col < text_w { c.col } else if text_w > 0 { text_w - 1 } else { 0 }
             if w.mode is .Insert {
-                // Insert mode: the real terminal cursor is placed by the caller.
+                // Primary cursor: real terminal bar placed by the caller.
+                // Secondary cursors (multi-line insert): thin bar on each line.
+                if ci > 0 { b.set(text_x + col, y, "▏", theme.cursor_bar()) }
             } else {
-                let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
-                b.paint(batatui.rect(text_x + col, y, 1, 1), st)
+                if selecting {
+                    // Visual/Visual-Block: no block cursor over the selection.
+                    if ci > 0 { b.set(text_x + col, y, "▏", theme.cursor_bar()) }
+                } else {
+                    let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
+                    b.paint(batatui.rect(text_x + col, y, 1, 1), st)
+                }
             }
         }
     }
