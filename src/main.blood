@@ -666,6 +666,12 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
             redraw = true
             term.previous = batatui.Buffer.new(batatui.Rect {})
         }
+        let is_insert = app.editor.mode is .Insert && app.editor.overlay is .None
+        if is_insert != last_insert {
+            last_insert = is_insert
+            let shape = if is_insert { "\x1b[6 q" } else { "\x1b[2 q" }
+            let _ = try { std.sys.Stdio.write_out(shape)?; 1u64 } catch { _ => 0u64 }
+        }
         if redraw {
             let f = term.frame(screen)
             draw_app(mut f, mut app)
