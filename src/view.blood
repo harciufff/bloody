@@ -161,7 +161,7 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w > 0 {
                 let tr = batatui.rect(text_x, y, text_w, 1)
                 if i < w.spans.len() && w.spans[i].len() > 0 {
-                    let use_spans = if !w.bare && i == primary.row {
+                    let use_spans = if !w.bare && !selecting && i == primary.row {
                         patch_spans(w.spans[i].clone())
                     } else {
                         w.spans[i].clone()
