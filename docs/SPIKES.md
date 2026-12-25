@@ -79,8 +79,18 @@ Quindi:
   body incompleto, header lowercase, length invalido, byte trailing);
 - `shutdown` risponde `result: null` e il server termina con exit code 0.
 
-Limite attuale: la connessione processo/stdio (spawn `blood lsp` o `marksman`
-e loop di lettura) non è wired in questa slice; le funzioni di framing,
-costruzione messaggi (`initialize`, `didOpen`, `didChange`) e parsing
-`textDocument/publishDiagnostics` sono pure e testate, pronte per
-l'integrazione nell'editor.
+Limite attuale al momento dello spike: la connessione processo/stdio (spawn
+`blood lsp` o `marksman` e loop di lettura) non era wired in questa slice; le
+funzioni di framing, costruzione messaggi (`initialize`, `didOpen`,
+`didChange`) e parsing `textDocument/publishDiagnostics` erano pure e
+testate, pronte per l'integrazione nell'editor.
+
+**Aggiornamento (stato successivo, verdetto spike invariato)**: la connessione
+processo/stdio è ora wired — `Session.start` in `src/lsp_session.blood`
+spawna il server e invia `initialize` (+ `didOpen` pendente), il loop UI in
+`src/main.blood` pompa la sessione a ogni giro (`Session.pump`, contatori
+diagnostici in status line), riavvia la sessione al cambio buffer e la ferma
+all'uscita. Restano non cablati: `Session.change` (`didChange` esiste come
+funzione testata ma il loop non la chiama ancora, quindi niente refresh
+diagnostici al salvataggio) e goto-definition (nessuna richiesta/risposta
+definition nel loop). Vedi `ISSUES.md`.

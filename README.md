@@ -1,57 +1,94 @@
-# BLOOD — editor terminale personale in Blood
+# BLOOD — a personal terminal editor in Blood
 
-Editor modale minimale (Normal / Insert / Visual / Visual-Block) su batatui.
-Tema unico rosso/nero. Vedi `AGENTS.md` per il contratto e `docs/KEYMAP.md` per i tasti.
+A minimal modal editor (Normal / Insert / Visual / Visual-Block) on batatui.
+Single wine-on-black theme. See `AGENTS.md` for the contract and
+`docs/KEYMAP.md` for keys.
 
-## Build e test
+## Build and test
 
 ```sh
-blood check bloody        # typecheck/ownership del package (blood check globale fallisce per bug upstream batatui)
-blood test                # 112 unit test
+blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
+blood test                # 127 unit tests
 blood build -o ./bloody
-./scripts/smoke.sh        # check + test + build + frame headless + PTY smoke
+./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
 
-## Uso
+## Usage
 
 ```sh
 ./bloody                  # dashboard (MRU max 10 in $XDG_STATE_HOME/blood/mru)
-./bloody file.txt         # apri file
-./bloody --frame 80 24    # frame headless 80x24 ed esci
+./bloody file.txt         # open a file
+./bloody --frame 80 24    # render a headless 80x24 frame and exit
 ```
 
-Comandi: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:q`, `:q!`, `:qa`, `:bd`, `:bnext`, `:bprev`.
-Visual: `v` (char), `V` (line), `Ctrl-V` (block, `I` inserisce su tutte le righe).
-Buffer: `H` / `L` per buffer precedente / successivo.
-Split interni: `Ctrl-W s` / `Ctrl-W v` / `Ctrl-W c` / `Ctrl-W o`, focus `Ctrl-W h j k l`, resize `Ctrl-W +` / `Ctrl-W -`.
-Fuzzy finder `/` (walk rispetta `.gitignore` + `pkg/fuzzy`).
-Dashboard: wordmark, MRU (max 10), `Enter` apre, `n` nuovo file, `/` finder, `q` esce.
-Multi-cursor: API in `buffer.blood` (add_cursor_below/above); nessun tasto di default in v0.1.
+Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:qa!`,
+`:bd`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard).
+
+- Quit guards: `:q` / `:qa` (and `q` on the dashboard) are blocked while unsaved
+  changes exist — in the loaded buffer or in the buffer cache — with
+  `E: unsaved changes (use :w to save or :q! to discard)`.
+  `:q!` / `:qa!` force-quit and discard. `:wq` quits only if the save succeeds.
+- Visual: `v` (char), `V` (line), `Ctrl-V` (block, `I` inserts on every selected
+  line). Undo (`u`) and redo (`Ctrl-R`) restore the pre-edit state exactly,
+  including mode and selection anchor — also when pressed inside Visual.
+- `G` lands at the start of the last line; operators with `G` (`dG`, …) still
+  extend to the end of the file.
+- Buffers: `H` / `L` for previous / next buffer.
+- Internal splits: `Ctrl-W s` / `Ctrl-W v` / `Ctrl-W c` / `Ctrl-W o`, focus
+  `Ctrl-W h j k l`, resize `Ctrl-W +` / `Ctrl-W -`.
+- Fuzzy finder `/` (walk respects `.gitignore` + `pkg/fuzzy`).
+- Dashboard: wordmark + wine ascii art, menu (Find File / New File / Quit via
+  `j`/`k` + Enter), MRU (max 10), `n` new file, `/` finder, `q` quit (guarded).
+  If cached buffers have unsaved changes, a persistent line shows their names:
+  `E: unsaved: <names> (reopen with :e <name>, then save with :w)`.
+- `:home` unloads the editor back to the dashboard but keeps buffers open in
+  the in-memory cache (unsaved edits included); an unsaved unnamed buffer
+  blocks `:home` instead, since it has no name to come back to.
+- Multi-cursor: block-insert (`I` in Visual-Block) edits every selected line
+  live and in sync; cursors are always unique (collisions merge). No fake
+  cursors are drawn on secondary rows in Insert (Neovim block-insert style) —
+  the typed text appearing on every line is the feedback. Adding cursors
+  above/below exists as an API in `buffer.blood` (`add_cursor_below` /
+  `add_cursor_above`); no default keys in v0.1.
+
+## Theme
+
+One wine palette lives in `src/theme.blood` (no magic colors elsewhere):
+
+- `wine` #802e42 — primary wine (same RGB as the dashboard ascii art):
+  status line band, current-line highlight, borders, dirty marker, warnings.
+- `wine_bright` #93304a — selection, active tab, active picker/dashboard row.
+- Plum #2a1626 — inactive tabs only.
+- Every message starting with `E:` renders in bold red accent everywhere;
+  other messages keep their normal style.
 
 ## LSP
 
 Config in `$XDG_CONFIG_HOME/bloody/lsp.conf` (default `~/.config/bloody/lsp.conf`),
-una riga per estensione: `<ext>=<programma> [argomenti...]` (`*=` per tutte).
+one line per extension: `<ext>=<program> [args...]` (`*=` for all).
 
 ```
 blood=blood lsp
 md=marksman server
 ```
 
-Il client invia `initialize` + `didOpen` all'apertura e `didChange` su `:w`,
-mostra `diagnostici: E/W | LSP: nome` nella status line. Senza config: `LSP: off`.
-goto-definition non ancora cablato (vedi `ISSUES.md`).
+The client sends `initialize` + `didOpen` on open, pumps server notifications
+in the UI loop, and shows `diagnostics: E/W | LSP: name` in the status line.
+Without config: `LSP: off`. `didChange` on save and goto-definition are not
+wired yet (see `ISSUES.md`).
 
 ## Clipboard
 
-`yank` scrive sempre nel registro interno, poi prova OSC 52 e in fallback i processi
-di sistema (`pbcopy`, `wl-copy`, `xclip`/`xsel`). `paste` usa il registro interno e i
-fallback processo (non legge la risposta OSC 52).
+`yank` always writes the internal register first, then tries OSC 52 and
+falls back to system processes (`pbcopy`, `wl-copy`, `xclip`/`xsel`).
+`paste` uses the internal register and the process fallbacks (it does not read
+the OSC 52 response).
 
-## Struttura
+## Layout
 
-`src/main.blood` entry/loop/integrazione, `buffer.blood`+`editor.blood` editing,
-`view.blood` rendering, `layout.blood` split, `finder.blood` fuzzy, `clipboard.blood`
-OSC52+fallback, `highlight.blood` sintassi, `lsp_client.blood`+`lsp_session.blood` LSP,
-`statusline.blood`, `dashboard.blood`, `theme.blood`, `keymap.blood`.
-Dettagli e gap in `ISSUES.md`, spike in `docs/SPIKES.md`.
+`src/main.blood` entry/loop/integration, `buffer.blood` + `editor.blood`
+editing, `view.blood` rendering, `layout.blood` splits, `finder.blood` fuzzy,
+`clipboard.blood` OSC52 + fallback, `highlight.blood` syntax,
+`lsp_client.blood` + `lsp_session.blood` LSP, `statusline.blood`,
+`dashboard.blood`, `theme.blood`, `keymap.blood`.
+Details and gaps in `ISSUES.md`, spikes in `docs/SPIKES.md`.
