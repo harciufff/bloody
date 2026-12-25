@@ -408,7 +408,18 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         return
     }
     frame.buffer.paint(area, theme.base())
-    let rows = batatui.split(area, .Vertical, [.Length(1), .Min(0), .Length(1), .Length(1)], 0)
+    let bordered = area.w >= 6 && area.h >= 5
+    let inner_area = if bordered { area.inner(1, 1) } else { area }
+    if bordered {
+        let frame_block = batatui.Block {
+            kind: .Rounded
+            border_style: theme.border()
+            title: " bloody "
+            title_style: theme.accent()
+        }
+        frame.render_widget(frame_block, area)
+    }
+    let rows = batatui.split(inner_area, .Vertical, [.Length(1), .Min(0), .Length(1), .Length(1)], 0)
     let body = rows[1]
     app.body_area = body
     let bare = app.editor.overlay is .Picker || app.editor.overlay is .NamePrompt
