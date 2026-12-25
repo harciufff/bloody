@@ -462,6 +462,16 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         let vs = app.views.get_cloned(pane.id) ?? ViewState.new()
         let state = vs
         frame.render_stateful_widget(highlighted, pane.area, mut state)
+        if app.editor.mode is .Insert && !bare && pane.id == app.layout.focus && app.editor.buffer.cursors.len() > 0 {
+            let cur = app.editor.buffer.cursors[0]
+            let total = app.editor.buffer.lines.len()
+            let num_w = if count_digits(total) + 1 > 3 { count_digits(total) + 1 } else { 3 }
+            let text_x = pane.area.x + min_u(num_w + 1, pane.area.w)
+            let disp = cur.row - state.scroll
+            if cur.row >= state.scroll && disp < pane.area.h {
+                frame.cursor = .Some((text_x + cur.col, pane.area.y + disp))
+            }
+        }
         app.views.insert(pane.id, state)
         if panes.len() > 1 {
             let border = batatui.Block { kind: .Plain, border_style: theme.border() }
@@ -509,6 +519,16 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
             draw(mut frame.buffer, rows[4], app.editor, app.diag_errors, app.diag_warnings, lsp)
         }
     }
+}
+
+priv fn count_digits(n: u64) -> u64 {
+    let d: u64 = 1
+    let v = n
+    while v >= 10 {
+        v = v / 10
+        d += 1
+    }
+    d
 }
 
 priv fn highlight_buffer(b: Buffer) -> Vec<Vec<batatui.Span>> {
@@ -612,8 +632,9 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
     defer { let _ = std.os.into_raw(move fd) }
     let saved = std.sys.Tty.raw_mode(fd)?
     defer { std.sys.Tty.restore(fd, saved) ?? () }
-    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?2004h")?
-    defer { std.sys.Stdio.write_out("\x1b[?2004l\x1b[?25h\x1b[?1049l") ?? () }
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2 q")?
+    defer { std.sys.Stdio.write_out("\x1b[0 q\x1b[?2004l\x1b[?25h\x1b[?1049l") ?? () }
+    let last_insert = false
     let term = batatui.Terminal {}
     let redraw = true
     let screen = batatui.Rect {}

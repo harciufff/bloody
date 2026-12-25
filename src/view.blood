@@ -184,8 +184,7 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w == 0 { continue }
             let col = if c.col < text_w { c.col } else if text_w > 0 { text_w - 1 } else { 0 }
             if w.mode is .Insert {
-                // Insert mode: vertical bar cursor instead of the block.
-                b.set(text_x + col, y, "▏", theme.cursor_bar())
+                // Insert mode: the real terminal cursor is placed by the caller.
             } else {
                 let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
                 b.paint(batatui.rect(text_x + col, y, 1, 1), st)
