@@ -64,3 +64,77 @@ test "view block selection paints rectangle" {
     assert f.buffer.cells[f.buffer.index(4 + 2, 2)].style.bg == theme.selected().bg
     assert f.buffer.cells[f.buffer.index(4 + 3, 1)].style.bg != theme.selected().bg
 }
+
+test "visual selection uses selected bg and no current line highlight" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nghijkl\nmnopqr")
+    buf.cursors[0] = Cursor { row: 1, col: 1 }
+    let v = BufferView.from_buffer(buf, .Visual)
+    v.selection = .Some(Selection.linear(Cursor { row: 0, col: 2 }, Cursor { row: 1, col: 3 }))
+    // current line would otherwise tint the whole row (also through spans)
+    v.spans = [[batatui.Span { content: "abcdef", style: theme.accent() }], [batatui.Span { content: "ghijkl", style: theme.accent() }], [batatui.Span { content: "mnopqr", style: theme.accent() }]]
+    let area = batatui.rect(0, 0, 20, 3)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // gutter 4; selected cells: row0 col2..end, row1 col0..2 (exclusive end)
+    assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(4 + 5, 0)].style.bg == theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(4 + 0, 1)].style.bg == theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].style.bg == theme.selected().bg
+    // current row (row 1) unselected tail must stay base, not current-line/selected
+    assert f.buffer.cells[f.buffer.index(4 + 3, 1)].style.bg == theme.base().bg
+    // current-line number style is not applied in visual
+    assert f.buffer.cells[f.buffer.index(0, 1)].style.fg != theme.line_number_current().fg
+}
+
+test "visual block selection paints rectangle with selected bg" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nghijkl\nmnopqr")
+    buf.cursors[0] = Cursor { row: 1, col: 1 }
+    let v = BufferView.from_buffer(buf, .VisualBlock)
+    v.selection = .Some(Selection.block(Cursor { row: 0, col: 1 }, Cursor { row: 2, col: 3 }))
+    v.spans = [[batatui.Span { content: "abcdef", style: theme.accent() }], [batatui.Span { content: "ghijkl", style: theme.accent() }], [batatui.Span { content: "mnopqr", style: theme.accent() }]]
+    let area = batatui.rect(0, 0, 20, 3)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // block cols 1..=3 on every row, inclusive final column
+    for row in 0..3 {
+        assert f.buffer.cells[f.buffer.index(4 + 1, row)].style.bg == theme.selected().bg
+        assert f.buffer.cells[f.buffer.index(4 + 2, row)].style.bg == theme.selected().bg
+        assert f.buffer.cells[f.buffer.index(4 + 3, row)].style.bg == theme.selected().bg
+        assert f.buffer.cells[f.buffer.index(4 + 4, row)].style.bg != theme.selected().bg
+    }
+    // current row (row 1) outside the block must stay base, no current-line highlight
+    assert f.buffer.cells[f.buffer.index(4 + 0, 1)].style.bg == theme.base().bg
+}
+
+test "insert multi-cursor draws cursor bars on secondary rows" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef\nghi")
+    buf.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 2 }, Cursor { row: 2, col: 1 }]
+    let v = BufferView.from_buffer(buf, .Insert)
+    let area = batatui.rect(0, 0, 20, 3)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // primary cursor bar is placed by the caller; secondary rows show '│'
+    assert f.buffer.plain().contains("│")
+    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].symbol == "│"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "│"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 0)].symbol == "b"
+    assert f.buffer.cells[f.buffer.index(4 + 2, 1)].style.fg == theme.cursor_bar().fg
+}
+
+test "visual block then insert draws bars on all block rows" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdef\nghijkl\nmnopqr")
+    let v = BufferView.from_buffer(buf, .Insert)
+    v.selection = .Some(Selection.block(Cursor { row: 0, col: 1 }, Cursor { row: 2, col: 2 }))
+    v.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 1 }, Cursor { row: 2, col: 1 }]
+    let area = batatui.rect(0, 0, 20, 3)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].symbol == "│"
+    assert f.buffer.cells[f.buffer.index(4 + 1, 2)].symbol == "│"
+    // selection still painted underneath on block rows
+    assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.selected().bg
+}
