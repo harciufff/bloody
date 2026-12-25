@@ -19,6 +19,7 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `p` `P` | incolla dopo / prima |
 | `u` `Ctrl-R` | undo / redo |
 | `v` | Visual |
+| `V` | Visual line (selezione per riga) |
 | `Ctrl-V` | Visual-Block |
 | `/` | fuzzy finder (overlay) |
 | `:` | cmdline (overlay) |
@@ -45,7 +46,11 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `h j k l` / motion | estendi selezione |
 | `d` `y` `c` | operatore sulla selezione |
 | `Ctrl-V` | passa tra Visual e Visual-Block |
-| `I` (in Visual-Block) | inserisci su tutte le righe selezionate |
+| `I` (in Visual-Block) | inserisci su tutte le righe selezionate (multi-cursore per riga) |
+| `V` | visual line (selezione per riga) |
+
+Multi-cursor: nessun tasto di default per aggiungere cursori sopra/sotto in v0.1
+(`Ctrl-N`/`Ctrl-X` non sono mappati).
 
 ## Cmdline (`:`)
 
@@ -73,6 +78,6 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | Tasto | Comando |
 |---|---|
 | caratteri | query fuzzy |
-| `↑/↓` o `Ctrl-N` | scorri risultati |
+| `↑/↓` | scorri risultati |
 | `Enter` | apri selezionato |
 | `Esc` | chiudi |

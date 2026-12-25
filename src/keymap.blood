@@ -5,7 +5,7 @@ namespace bloody
 
 @derive(Copy, Eq)
 pub enum Command {
-    Quit, OpenFile, NewFile, Save, Finder, CloseBuffer, BufferNext, BufferPrev
+    Quit, NewFile, Finder, BufferNext, BufferPrev
     Down, Up, Select, Nothing
     Left, Right
     WordNext, WordBack, WordEnd, FileStart, FileEnd, LineStart, LineEnd
@@ -13,7 +13,6 @@ pub enum Command {
     DeleteChar, DeleteLine, YankLine, ChangeLine
     PasteAfter, PasteBefore, Undo, Redo
     Visual, VisualBlock
-    CursorBelow, CursorAbove
     SplitH, SplitV, ClosePane, OnlyPane
     Cmdline
 }

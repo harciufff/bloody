@@ -10,6 +10,11 @@
   non ancora cablato (nessuna richiesta/risposta definition nel loop).
 - Clipboard: yank scrive OSC52 + fallback con registro interno; la lettura del sistema
   su paste passa dai fallback processo, non dalla risposta OSC52 su stdin.
-- Visual-Block: selezione e operatori trattati come selezione lineare (niente edit
-  rettangolare per-colonna).
-- Multi-buffer in memoria con dirty conservato; `:bd` chiude il buffer attivo.
+- Visual-Block: selezione e operatori lineari; `I` in Visual-Block crea un cursore
+  per ogni riga selezionata e inserisce su tutte (edit per-colonna non ancora
+  generalizzato agli altri operatori).
+- Multi-buffer in memoria con dirty conservato; `:bd` chiude il buffer attivo,
+  `H`/`L` (e `:bnext`/`:bprev`) ciclano i buffer.
+- Multi-cursor: `Buffer.add_cursor_below/above` sono implementati e testati, ma in
+  v0.1 non hanno un tasto di default (`Ctrl-N`/`Ctrl-X` non mappati); l'unico
+  percorso multi-cursore è `I` in Visual-Block.

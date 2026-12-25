@@ -210,21 +210,6 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     }
 }
 
-priv fn min(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
-
-priv fn pad_right(s: str, width: u64) -> str {
-    let out = s.clone()
-    while out.len() < width { out.push(" ") }
-    out
-}
-
-priv fn display_key(k: str) -> str {
-    if k == "/" { return "/" }
-    if k == "\r" { return "Enter" }
-    if k == "\x1b" { return "Esc" }
-    k.clone()
-}
-
 test "dashboard selection wraps over menu" {
     let d = Dashboard.new([])
     d.down()

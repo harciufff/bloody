@@ -30,13 +30,6 @@ test "status line reflects mode change" {
 
 // --- styled status bar (LazyVim-style segments) ---
 
-priv fn put(mut b: batatui.Buffer, x: u64, w: u64, s: str, st: batatui.Style) -> u64 {
-    if w == 0 { return x }
-    let area = batatui.rect(x, 0, w, 1)
-    let used = b.write(area, s, st)
-    x + used
-}
-
 pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, warnings: u64, lsp: str) {
     if rect.empty() { return }
     b.paint(rect, theme.statusbar_bg())
