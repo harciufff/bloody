@@ -400,10 +400,11 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     if app.editor.overlay is .Dashboard || cmd_from_dash {
         draw_dashboard(mut frame, app.dash)
         if app.editor.overlay is .Cmdline {
-            let drows = batatui.split(area, .Vertical, [.Min(0), .Length(2)], 0)
+            let drows = batatui.split(area, .Vertical, [.Min(0), .Length(1)], 0)
             let line_row = drows[1]
+            frame.buffer.clear(line_row)
             frame.buffer.paint(line_row, theme.cmdline())
-            let _ = frame.buffer.write(line_row, ":${app.cmdline}", theme.cmdline())
+            let _ = frame.buffer.write(line_row, "> ${app.cmdline}", theme.base())
         }
         return
     }
