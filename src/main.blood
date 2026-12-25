@@ -411,10 +411,15 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let rows = batatui.split(area, .Vertical, [.Length(1), .Min(0), .Length(1), .Length(1)], 0)
     let body = rows[1]
     app.body_area = body
-    let mut_tabs: Vec<str> = app.buffer_names.clone()
-    let cur_name = app.editor.buffer.name()
-    if app.editor.has_file && cur_name != "[new]" && !mut_tabs.contains(cur_name) { mut_tabs.push(cur_name.clone()) }
-    draw_tabs(mut frame.buffer, rows[0], mut_tabs, cur_name)
+    let bare = app.editor.overlay is .Picker || app.editor.overlay is .NamePrompt
+    if bare {
+        frame.buffer.paint(rows[0], theme.base())
+    } else {
+        let mut_tabs: Vec<str> = app.buffer_names.clone()
+        let cur_name = app.editor.buffer.name()
+        if app.editor.has_file && cur_name != "[new]" && !mut_tabs.contains(cur_name) { mut_tabs.push(cur_name.clone()) }
+        draw_tabs(mut frame.buffer, rows[0], mut_tabs, cur_name)
+    }
 
     let spans_cache: Vec<Vec<batatui.Span>> = highlight_buffer(app.editor.buffer)
     let panes = app.layout.rects(body)
@@ -474,8 +479,12 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         }
     }
     if rows[3].h > 0 {
-        let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
-        draw(mut frame.buffer, rows[3], app.editor, app.diag_errors, app.diag_warnings, lsp)
+        if bare {
+            frame.buffer.paint(rows[3], theme.base())
+        } else {
+            let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
+            draw(mut frame.buffer, rows[3], app.editor, app.diag_errors, app.diag_warnings, lsp)
+        }
     }
 }
 
