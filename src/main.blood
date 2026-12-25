@@ -461,7 +461,7 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
     if inner.h > 0 {
         let qr = inner.row(0)
         frame.buffer.paint(qr, theme.base())
-        let _ = frame.buffer.write(qr, "> ${app.query}", theme.accent())
+        let _ = frame.buffer.write(qr, "> ${app.query}", theme.muted())
     }
     let list_h = if inner.h > 1 { inner.h - 1 } else { 0 }
     let start = if list_h > 0 && app.pick_index >= list_h { app.pick_index - list_h + 1 } else { 0 }

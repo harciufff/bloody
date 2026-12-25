@@ -39,7 +39,7 @@ pub fn dim() -> batatui.Style {
 
 pub fn selected() -> batatui.Style {
     batatui.Style {
-        fg: .Rgb(255, 147, 174), bg: .Rgb(76, 31, 46), add: batatui.BOLD
+        fg: .Rgb(255, 243, 236), bg: .Rgb(76, 31, 46), add: batatui.BOLD
     }
 }
 
