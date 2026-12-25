@@ -22,7 +22,7 @@ test "highlight keyword uses Blood red bold and preserves full line text" {
     for s in spans {
         if s.content == "pub" || s.content == "fn" {
             saw_keyword = true
-            assert s.style.fg == theme.amber()
+            assert s.style.fg == theme.red()
             assert s.style.bg == theme.bg()
             assert s.style.add == batatui.BOLD
         }
