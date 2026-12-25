@@ -78,12 +78,13 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     frame.buffer.paint(area, bloody.theme.base())
     let rows = batatui.split(area, .Vertical, [.Length(1), .Min(0), .Length(1)], 0)
     let _ = frame.buffer.write(rows[0], " ${wordmark()}", bloody.theme.accent())
+    frame.buffer.label(rows[0], "v0.1 ", .Right, bloody.theme.dim())
 
     let body = rows[1]
     if body.w >= 40 && body.h >= 6 {
         let cols = batatui.split(body, .Horizontal, [.Percentage(50), .Percentage(50)], 1)
         let recent = batatui.Block {
-            title: " recent "
+            title: " recent files "
             kind: .Rounded
             border_style: bloody.theme.border()
             title_style: bloody.theme.accent()

@@ -52,7 +52,7 @@ pub fn line_number_current() -> batatui.Style {
 }
 
 pub fn current_line() -> batatui.Style {
-    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(16, 16, 16) }
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(40, 40, 44) }
 }
 
 pub fn cursor() -> batatui.Style {
@@ -64,7 +64,47 @@ pub fn cursor_secondary() -> batatui.Style {
 }
 
 pub fn statusline() -> batatui.Style {
-    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(16, 16, 16), add: batatui.BOLD }
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(40, 40, 44) }
+}
+
+pub fn statusbar_bg() -> batatui.Style {
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(40, 40, 44) }
+}
+
+pub fn statusbar_muted() -> batatui.Style {
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(40, 40, 44) }
+}
+
+pub fn mode_badge() -> batatui.Style {
+    batatui.Style { fg: .Rgb(16, 16, 16), bg: .Rgb(229, 41, 41), add: batatui.BOLD }
+}
+
+pub fn mode_badge_insert() -> batatui.Style {
+    batatui.Style { fg: .Rgb(16, 16, 16), bg: .Rgb(120, 190, 110), add: batatui.BOLD }
+}
+
+pub fn mode_badge_visual() -> batatui.Style {
+    batatui.Style { fg: .Rgb(16, 16, 16), bg: .Rgb(220, 160, 70), add: batatui.BOLD }
+}
+
+pub fn tab_active() -> batatui.Style {
+    batatui.Style { fg: .Rgb(225, 225, 225), bg: .Rgb(58, 58, 64), add: batatui.BOLD }
+}
+
+pub fn tab_inactive() -> batatui.Style {
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(40, 40, 44) }
+}
+
+pub fn diag_error() -> batatui.Style {
+    batatui.Style { fg: .Rgb(229, 41, 41), bg: .Rgb(40, 40, 44), add: batatui.BOLD }
+}
+
+pub fn diag_warn() -> batatui.Style {
+    batatui.Style { fg: .Rgb(220, 160, 70), bg: .Rgb(40, 40, 44), add: batatui.BOLD }
+}
+
+pub fn diag_ok() -> batatui.Style {
+    batatui.Style { fg: .Rgb(130, 130, 130), bg: .Rgb(40, 40, 44) }
 }
 
 pub fn cmdline() -> batatui.Style {

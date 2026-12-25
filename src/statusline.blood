@@ -27,3 +27,101 @@ test "status line reflects mode change" {
     e.mode = .Insert
     assert render(e, 0, 0, "off").starts_with("-- INSERT --")
 }
+
+// --- styled status bar (LazyVim-style segments) ---
+
+priv fn put(mut b: batatui.Buffer, x: u64, w: u64, s: str, st: batatui.Style) -> u64 {
+    if w == 0 { return x }
+    let area = batatui.rect(x, 0, w, 1)
+    let used = b.write(area, s, st)
+    x + used
+}
+
+pub fn draw(mut b: batatui.Buffer, rect: batatui.Rect, e: Editor, errors: u64, warnings: u64, lsp: str) {
+    if rect.empty() { return }
+    b.paint(rect, theme.statusbar_bg())
+    let y = rect.y
+    let cur = e.buffer.cursors[0]
+    let badge_st = match e.mode {
+        .Normal | .Visual | .VisualBlock => if e.mode is .Normal { theme.mode_badge() } else { theme.mode_badge_visual() }
+        .Insert => theme.mode_badge_insert()
+    }
+    let x = rect.x
+    let badge = " ${Mode.name(e.mode)} "
+    let badge_area = batatui.rect(x, y, min_u64(badge.len(), rect.w), 1)
+    let used = b.write(badge_area, badge, badge_st)
+    x += used
+
+    // file name + dirty dot
+    let fname = "  ${e.buffer.name()}"
+    let dirty = if e.buffer.dirty { " ●" } else { "" }
+    let name_w = min_u64(fname.len() + dirty.len(), rect.w - (x - rect.x))
+    let nst = if e.buffer.dirty { theme.accent() } else { theme.statusbar_bg() }
+    let name_area = batatui.rect(x, y, name_w, 1)
+    let used2 = b.write(name_area, fname, theme.statusbar_bg())
+    x += used2
+    if !dirty.is_empty() && x < rect.right() {
+        let _ = b.write(batatui.rect(x, y, 2, 1), dirty, nst)
+    }
+
+    // right side: diagnostics, lsp, position, cursors
+    let d_txt = " ${errors}E ${warnings}W "
+    let l_txt = if lsp.is_empty() { " LSP off " } else { " LSP ${lsp} " }
+    let pos = " Ln ${cur.row+1}, Col ${cur.col+1} "
+    let c_txt = " ${e.buffer.cursor_count()} cursors "
+    let total = d_txt.len() + l_txt.len() + pos.len() + c_txt.len() + 9
+    if rect.w > total + 14 {
+        let mut_x = rect.right() - total
+        let d1 = b.write(batatui.rect(mut_x, y, d_txt.len(), 1), d_txt, if errors > 0 { theme.diag_error() } else { theme.diag_ok() })
+        mut_x += d1
+        let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
+        mut_x += 3
+        let d2 = b.write(batatui.rect(mut_x, y, l_txt.len(), 1), l_txt, theme.statusbar_muted())
+        mut_x += d2
+        let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
+        mut_x += 3
+        let d3 = b.write(batatui.rect(mut_x, y, pos.len(), 1), pos, theme.statusbar_bg())
+        mut_x += d3
+        let _ = b.write(batatui.rect(mut_x, y, 3, 1), " │ ", theme.statusbar_muted())
+        mut_x += 3
+        let _ = b.write(batatui.rect(mut_x, y, c_txt.len(), 1), c_txt, theme.statusbar_muted())
+    }
+}
+
+test "styled status draw puts mode badge and filename" {
+    let e = Editor.from_text(.Some("main.blood"), "x")
+    let area = batatui.rect(0, 0, 100, 1)
+    let buf = batatui.Buffer.new(area)
+    draw(mut buf, area, e, 1, 2, "blood")
+    let plain = buf.plain()
+    assert plain.contains("NORMAL")
+    assert plain.contains("main.blood")
+    assert plain.contains("1E 2W")
+    assert plain.contains("LSP blood")
+}
+
+pub fn draw_tabs(mut b: batatui.Buffer, rect: batatui.Rect, names: Vec<str>, active: str) {
+    if rect.empty() { return }
+    b.paint(rect, theme.tab_inactive())
+    let x = rect.x
+    let limit = rect.right()
+    for n in names {
+        let label = " ${short_name(n)} "
+        if x + label.len() > limit { break }
+        let st = if n == active { theme.tab_active() } else { theme.tab_inactive() }
+        let used = b.write(batatui.rect(x, rect.y, min_u64(label.len(), limit - x), 1), label, st)
+        x += used
+        if x < limit {
+            let _ = b.write(batatui.rect(x, rect.y, 1, 1), "│", theme.statusbar_muted())
+            x += 1
+        }
+    }
+}
+
+priv fn short_name(path: str) -> str {
+    let out = path.clone()
+    for i in 0..path.len() {
+        if path.byte(i) == 47u8 { out = path[i+1..path.len()].clone() }
+    }
+    out
+}

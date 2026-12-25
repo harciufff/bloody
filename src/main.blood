@@ -364,9 +364,13 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         return
     }
     frame.buffer.paint(area, theme.base())
-    let rows = batatui.split(area, .Vertical, [.Min(0), .Length(1), .Length(1)], 0)
-    let body = rows[0]
+    let rows = batatui.split(area, .Vertical, [.Length(1), .Min(0), .Length(1), .Length(1)], 0)
+    let body = rows[1]
     app.body_area = body
+    let mut_tabs: Vec<str> = app.buffer_names.clone()
+    let cur_name = app.editor.buffer.name()
+    if app.editor.has_file && cur_name != "[new]" && !mut_tabs.contains(cur_name) { mut_tabs.push(cur_name.clone()) }
+    draw_tabs(mut frame.buffer, rows[0], mut_tabs, cur_name)
 
     let spans_cache: Vec<Vec<batatui.Span>> = highlight_buffer(app.editor.buffer)
     let panes = app.layout.rects(body)
@@ -385,11 +389,7 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         }
         let vs = app.views.get_cloned(pane.id) ?? ViewState.new()
         let state = vs
-        if pane.id == app.layout.focus || panes.len() == 1 {
-            frame.render_stateful_widget(highlighted, pane.area, mut state)
-        } else {
-            frame.render_stateful_widget(highlighted, pane.area, mut state)
-        }
+        frame.render_stateful_widget(highlighted, pane.area, mut state)
         app.views.insert(pane.id, state)
         if panes.len() > 1 {
             let border = batatui.Block { kind: .Plain, border_style: theme.border() }
@@ -401,19 +401,17 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         draw_picker(mut frame, app, body)
     }
 
-    if rows[1].h > 0 {
-        frame.buffer.paint(rows[1], theme.cmdline())
+    if rows[2].h > 0 {
+        frame.buffer.paint(rows[2], theme.cmdline())
         if app.editor.overlay is .Cmdline {
-            let _ = frame.buffer.write(rows[1], ":${app.cmdline}", theme.cmdline())
+            let _ = frame.buffer.write(rows[2], ":${app.cmdline}", theme.cmdline())
         } else if !app.editor.message.is_empty() {
-            let _ = frame.buffer.write(rows[1], app.editor.message.clone(), theme.cmdline())
+            let _ = frame.buffer.write(rows[2], app.editor.message.clone(), theme.cmdline())
         }
     }
-    if rows[2].h > 0 {
-        frame.buffer.paint(rows[2], theme.statusline())
+    if rows[3].h > 0 {
         let lsp = if app.lsp_name.is_empty() { "off" } else { app.lsp_name }
-        let line = render(app.editor, app.diag_errors, app.diag_warnings, lsp)
-        let _ = frame.buffer.write(rows[2], line, theme.statusline())
+        draw(mut frame.buffer, rows[3], app.editor, app.diag_errors, app.diag_warnings, lsp)
     }
 }
 
@@ -438,8 +436,10 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
     let h = min_u(12, body.h)
     let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
     frame.buffer.paint(box_area, theme.base())
+    let count = "${app.results.len()} files"
     let block = batatui.Block {
-        title: " open file "
+        title: " Files "
+        bottom_titles: [batatui.rich([batatui.span(" $count ", theme.muted())])]
         kind: .Rounded
         border_style: theme.border()
         title_style: theme.accent()
@@ -647,7 +647,10 @@ test "draw_app integrates buffer view and statusline" {
     assert plain.contains("2 due")
     assert plain.contains("1 uno")
     assert plain.contains("1 tre")
-    assert plain.contains("-- NORMAL -- | x.txt | Ln 2 Col 1 | cursori: 1 | diagnostici: 0/0 | LSP: off")
+    assert plain.contains("NORMAL")
+    assert plain.contains("x.txt")
+    assert plain.contains("Ln 2, Col 1")
+    assert plain.contains("LSP off")
 }
 
 test "picker window scrolls and keeps rows visible" {
