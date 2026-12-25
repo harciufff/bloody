@@ -23,6 +23,7 @@ nell'enum `bloody.keymap.Command`. Nessuna keybind hardcodata fuori da
 | `Ctrl-N` `Ctrl-X` | aggiungi cursore sotto / sopra |
 | `/` | fuzzy finder (overlay) |
 | `:` | cmdline (overlay) |
+| `H` `L` | buffer precedente / successivo |
 | `Ctrl-W s` `Ctrl-W v` `Ctrl-W c` `Ctrl-W o` | split orizzontale / verticale / chiudi / resta |
 | `Ctrl-W h j k l` | focus pane |
 | `Esc` | torna a Normal / chiudi overlay |

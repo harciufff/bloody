@@ -347,6 +347,8 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         app.editor.message = ""
         return
     }
+    if app.editor.mode is .Normal && key == "H" { App.cycle_buffer(mut app, -1); return }
+    if app.editor.mode is .Normal && key == "L" { App.cycle_buffer(mut app, 1); return }
     if (app.editor.mode is .Visual || app.editor.mode is .VisualBlock) {
         if key == "d" || key == "y" || key == "c" || key == "x" {
             App.handle_visual_op(mut app, key)

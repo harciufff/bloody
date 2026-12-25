@@ -48,6 +48,8 @@ pub fn bindings() -> Vec<Binding> {
         Binding { keys: "e", cmd: .WordEnd, label: "word end" }
         Binding { keys: "gg", cmd: .FileStart, label: "file start" }
         Binding { keys: "G", cmd: .FileEnd, label: "file end" }
+        Binding { keys: "H", cmd: .BufferPrev, label: "previous buffer" }
+        Binding { keys: "L", cmd: .BufferNext, label: "next buffer" }
         Binding { keys: "0", cmd: .LineStart, label: "line start" }
         Binding { keys: "$", cmd: .LineEnd, label: "line end" }
         Binding { keys: "i", cmd: .Insert, label: "insert" }
