@@ -363,8 +363,15 @@ pub fn App.handle_ctrl_w(mut app: App, key: str) {
 
 pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let area = frame.buffer.area
-    if app.editor.overlay is .Dashboard {
+    let cmd_from_dash = app.editor.overlay is .Cmdline && !app.editor.has_file
+    if app.editor.overlay is .Dashboard || cmd_from_dash {
         draw_dashboard(mut frame, app.dash)
+        let drows = batatui.split(area, .Vertical, [.Min(0), .Length(2)], 0)
+        let line_row = drows[1]
+        frame.buffer.paint(line_row, theme.cmdline())
+        if app.editor.overlay is .Cmdline {
+            let _ = frame.buffer.write(line_row, ":${app.cmdline}", theme.cmdline())
+        }
         return
     }
     frame.buffer.paint(area, theme.base())
