@@ -156,7 +156,7 @@ pub fn App.open_picker(mut app: App) needs { std.sys.Fs } {
 pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
-    app.editor.overlay = .None
+    app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
     if cmd == "q" {
         if app.editor.buffer.dirty && app.editor.has_file {
             app.editor.message = "E: unsaved changes (use :q!)"
@@ -399,12 +399,16 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let cmd_from_dash = app.editor.overlay is .Cmdline && !app.editor.has_file
     if app.editor.overlay is .Dashboard || cmd_from_dash {
         draw_dashboard(mut frame, app.dash)
-        if app.editor.overlay is .Cmdline {
+        if app.editor.overlay is .Cmdline || !app.editor.message.is_empty() {
             let drows = batatui.split(area, .Vertical, [.Min(0), .Length(1)], 0)
             let line_row = drows[1]
             frame.buffer.clear(line_row)
             frame.buffer.paint(line_row, theme.cmdline())
-            let _ = frame.buffer.write(line_row, "> ${app.cmdline}", theme.base())
+            if app.editor.overlay is .Cmdline {
+                let _ = frame.buffer.write(line_row, "> ${app.cmdline}", theme.base())
+            } else {
+                let _ = frame.buffer.write(line_row, " ${app.editor.message}", theme.muted())
+            }
         }
         return
     }
