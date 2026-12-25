@@ -75,6 +75,64 @@ pub fn record_mru(path: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 
 // --- Rendering ---
 
+priv fn homer_art() -> Vec<str> {
+    [
+        "     ,---."
+        "  ,.'-.   \\"
+        " ( ( ,'\"\"\"\"\"-."
+        " `,X          `."
+        " /` `           `._"
+        "(            ,   ,_\\"
+        "|          ,---.,'o `."
+        "|         / o   \\     )"
+        "\\ ,.    (      .____,"
+        " \\| \\    \\____,'     \\"
+        "'`'\\  \\        _,____,'"
+        "\\  ,--      ,-'     \\"
+        " ( C     ,'         \\"
+        "  `--'  .'           |"
+        "    |   |         .O |"
+        "  __|    \\        ,-'__"
+        " / `L     `._  _,'  ' `."
+        "/    `--.._  `',.   _\\  `"
+        "`-.       /\\  | `. ( ,\\  \\"
+        "_/  `-._  /  \\ |--'  (     \\"
+        "'  `-.   `'    \\/\\`.   `.    )"
+        "     \\  -hrr-    \\ `.  |    |"
+    ]
+}
+
+priv fn gengar_art() -> Vec<str> {
+    [
+        "⠀⠀⠀⠀⠀⢸⠓⢄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⠀⠀⠀⢸⠀⠀⠑⢤⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⠀⠀⠀⢸⡆⠀⠀⠀⠙⢤⡷⣤⣦⣀⠤⠖⠚⡿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⣠⡿⠢⢄⡀⠀⡇⠀⠀⠀⠀⠀⠉⠀⠀⠀⠀⠀⠸⠷⣶⠂⠀⠀⠀⣀⣀⠀⠀⠀"
+        "⢸⣃⠀⠀⠉⠳⣷⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠉⠉⠉⠉⠉⠉⢉⡭⠋"
+        "⠀⠘⣆⠀⠀⠀⠁⠀⢀⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⡴⠋⠀⠀"
+        "⠀⠀⠘⣦⠆⠀⠀⢀⡎⢹⡀⠀⠀⠀⠀⠀⠀⠀⠀⡀⠀⠀⡀⣠⠔⠋⠀⠀⠀⠀"
+        "⠀⠀⠀⡏⠀⠀⣆⠘⣄⠸⢧⠀⠀⠀⠀⢀⣠⠖⢻⠀⠀⠀⣿⢥⣄⣀⣀⣀⠀⠀"
+        "⠀⠀⢸⠁⠀⠀⡏⢣⣌⠙⠚⠀⠀⠠⣖⡛⠀⣠⠏⠀⠀⠀⠇⠀⠀⠀⠀⢙⣣⠄"
+        "⠀⠀⢸⡀⠀⠀⠳⡞⠈⢻⠶⠤⣄⣀⣈⣉⣉⣡⡔⠀⠀⢀⠀⠀⣀⡤⠖⠚⠀⠀"
+        "⠀⠀⡼⣇⠀⠀⠀⠙⠦⣞⡀⠀⢀⡏⠀⢸⣣⠞⠀⠀⠀⡼⠚⠋⠁⠀⠀⠀⠀⠀"
+        "⠀⢰⡇⠙⠀⠀⠀⠀⠀⠀⠉⠙⠚⠒⠚⠉⠀⠀⠀⠀⡼⠁⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⢧⡀⠀⢠⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⣞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⠀⠙⣶⣶⣿⠢⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⠀⠀⠀⠉⠀⠀⠀⠙⢿⣳⠞⠳⡄⠀⠀⠀⢀⡞⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+        "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠀⠹⣄⣀⡤⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"
+    ]
+}
+
+priv fn draw_art(mut b: batatui.Buffer, area: batatui.Rect, lines: Vec<str>, st: batatui.Style) {
+    let h = lines.len()
+    if area.h < h + 1 || area.w < 4 { return }
+    let top = area.y + (area.h - h) / 2
+    for i in 0..h {
+        let r = batatui.rect(area.x, top + i, area.w, 1)
+        let _ = b.write(r, lines[i].clone(), st)
+    }
+}
+
 pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     let area = frame.buffer.area
     frame.buffer.paint(area, bloody.theme.base())
@@ -83,6 +141,13 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     // layout: wordmark, blank, 3 items
     let block_h: u64 = 6
     let top = area.y + (area.h - block_h) / 2
+    let wine_st = batatui.Style { fg: .Rgb(128, 46, 66), bg: .Rgb(10, 10, 10) }
+    if area.w >= 96 && area.h >= 20 {
+        let left = batatui.rect(area.x + 2, area.y, 26, area.h)
+        draw_art(mut frame.buffer, left, homer_art(), wine_st)
+        let right = batatui.rect(area.right() - 28, area.y, 26, area.h)
+        draw_art(mut frame.buffer, right, gengar_art(), wine_st)
+    }
     // small centered wordmark
     let wm = wordmark()
     let wx = area.x + (area.w - wm.len()) / 2
