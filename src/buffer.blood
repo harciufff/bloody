@@ -148,8 +148,7 @@ pub fn Buffer.motion_target(b: Buffer, raw: Cursor, m: Motion) -> Cursor {
         .FileStart => Cursor { row: 0, col: 0 }
         .FileEnd => {
             let lr = b.lines.len() - 1
-            let llen = b.lines[lr].len()
-            Cursor { row: lr, col: llen }
+            Cursor { row: lr, col: 0 }
         }
     }
 }
@@ -160,6 +159,7 @@ pub fn Buffer.apply_motion(mut b: Buffer, m: Motion) {
         let next = Buffer.motion_target(b, raw, m)
         b.cursors[i] = Buffer.clamp_cursor(b, next)
     }
+    dedupe_cursors(mut b)
 }
 
 priv fn word_next(b: Buffer, c: Cursor) -> Cursor {
@@ -250,6 +250,16 @@ priv fn word_end(b: Buffer, c: Cursor) -> Cursor {
 
 // --- multi-cursor ---
 
+// Multicursor invariant (Zed-style): cursors are unique; coincident
+// cursors merge instead of both editing the same spot.
+priv fn dedupe_cursors(mut b: Buffer) {
+    let out: Vec<Cursor> = []
+    for c in b.cursors {
+        if !out.contains(c) { out.push(c) }
+    }
+    if !out.is_empty() { b.cursors = move out }
+}
+
 pub fn Buffer.clear_cursors(mut b: Buffer) {
     if b.cursors.len() > 1 {
         let first = b.cursors[0]
@@ -293,6 +303,7 @@ pub fn Buffer.add_cursor_above(mut b: Buffer) -> bool {
 
 pub fn Buffer.insert_text(mut b: Buffer, s: str) {
     if s.is_empty() { return }
+    dedupe_cursors(mut b)
     let n = b.cursors.len()
     for i in 0..n {
         let raw = b.cursors[i]
@@ -341,6 +352,7 @@ pub fn Buffer.insert_newline(mut b: Buffer) {
         }
         b.dirty = true
     }
+    dedupe_cursors(mut b)
 }
 
 pub fn Buffer.backspace(mut b: Buffer) {
@@ -387,6 +399,7 @@ pub fn Buffer.backspace(mut b: Buffer) {
         let raw = b.cursors[i]
         b.cursors[i] = Buffer.clamp_cursor(b, raw)
     }
+    dedupe_cursors(mut b)
 }
 
 pub fn Buffer.delete_char(mut b: Buffer) {
@@ -448,6 +461,17 @@ pub fn Buffer.clear_line(mut b: Buffer) {
 
 // --- charwise range ops (operators) ---
 
+priv fn range_register(b: Buffer, arow: u64, acol: u64, zrow: u64, zcol: u64) -> str {
+    let first = b.lines[arow].clone()
+    let reg = first[acol..first.len()].clone()
+    for k in (arow + 1)..zrow {
+        reg = "${reg}\n${b.lines[k]}"
+    }
+    let last = b.lines[zrow].clone()
+    let deleted_last = last[0..zcol].clone()
+    "${reg}\n${deleted_last}"
+}
+
 pub fn Buffer.delete_range(mut b: Buffer, from: Cursor, to: Cursor) {
     let cf = Buffer.clamp_cursor(b, from)
     let ct = Buffer.clamp_cursor(b, to)
@@ -473,9 +497,7 @@ pub fn Buffer.delete_range(mut b: Buffer, from: Cursor, to: Cursor) {
         let last = b.lines[zrow].clone()
         let prefix = first[0..acol].clone()
         let suffix = last[zcol..last.len()].clone()
-        let deleted_first = first[acol..first.len()].clone()
-        let deleted_last = last[0..zcol].clone()
-        b.register = "${deleted_first}\n${deleted_last}"
+        b.register = range_register(b, arow, acol, zrow, zcol)
         b.register_linewise = false
         let out: Vec<str> = []
         for k in 0..b.lines.len() {
@@ -505,11 +527,7 @@ pub fn Buffer.yank_range(mut b: Buffer, from: Cursor, to: Cursor) {
         b.register_linewise = false
         b.cursors[0] = Cursor { row: arow, col: acol }
     } else {
-        let first = b.lines[arow].clone()
-        let last = b.lines[zrow].clone()
-        let deleted_first = first[acol..first.len()].clone()
-        let deleted_last = last[0..zcol].clone()
-        b.register = "${deleted_first}\n${deleted_last}"
+        b.register = range_register(b, arow, acol, zrow, zcol)
         b.register_linewise = false
         b.cursors[0] = Cursor { row: arow, col: acol }
     }
@@ -521,6 +539,11 @@ pub fn Buffer.apply_operator(mut b: Buffer, op: Operator, m: Motion) {
     let dest = if m == .WordEnd {
         let line = b.lines[dest_raw.row].clone()
         if dest_raw.col < line.len() { Cursor { row: dest_raw.row, col: dest_raw.col + 1 } } else { dest_raw }
+    } else if m == .FileEnd {
+        // G motion lands at the start of the last line, but an operator
+        // with G extends to the very end of the file.
+        let line = b.lines[dest_raw.row].clone()
+        Cursor { row: dest_raw.row, col: line.len() }
     } else { dest_raw }
     match op {
         .Delete => Buffer.delete_range(mut b, c, dest)

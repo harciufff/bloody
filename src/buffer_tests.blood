@@ -41,6 +41,7 @@ test "core buffer line and file motions" {
     assert Buffer.primary_cursor(b).col == 0
     Buffer.apply_motion(mut b, .FileEnd)
     assert Buffer.primary_cursor(b).row == 2
+    assert Buffer.primary_cursor(b).col == 0
     Buffer.apply_motion(mut b, .FileStart)
     assert Buffer.primary_cursor(b).row == 0
     assert Buffer.primary_cursor(b).col == 0

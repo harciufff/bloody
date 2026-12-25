@@ -29,6 +29,7 @@ test "core editor normal motions hjkl wbe GG 0 dollar" {
     assert e.buffer.cursors[0].col == 0
     Editor.handle(mut e, "G")
     assert e.buffer.cursors[0].row == 1
+    assert e.buffer.cursors[0].col == 0
     Editor.handle(mut e, "g")
     Editor.handle(mut e, "g")
     assert e.buffer.cursors[0].row == 0
@@ -182,17 +183,240 @@ test "visual-block I inserts on every selected line" {
     assert e.buffer.lines[2] == "cXc"
 }
 
-test "undo after visual block edit returns to normal text and redo reapplies" {
+test "undo after visual block edit restores selection and redo reapplies" {
     let e = Editor.from_text(.Some("v.txt"), "one\ntwo\nthree")
     e.mode = .VisualBlock
-    e.anchor = Cursor { row: 0, col: 0 }
-    e.buffer.cursors[0] = Cursor { row: 1, col: 0 }
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 1, col: 2 }
     Editor.handle(mut e, "d")
-    assert Buffer.text(e.buffer) == "two\nthree"
+    assert Buffer.text(e.buffer) == "oo\nthree"
     Editor.handle(mut e, "u")
     assert Buffer.text(e.buffer) == "one\ntwo\nthree"
-    assert e.mode == .Normal
+    assert e.mode == .VisualBlock
+    assert e.anchor == Cursor { row: 0, col: 1 }
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 2 }
     assert Buffer.cursor_count(e.buffer) == 1
     Editor.handle(mut e, "\x12")
-    assert Buffer.text(e.buffer) == "two\nthree"
+    assert Buffer.text(e.buffer) == "oo\nthree"
+    assert e.mode == .Normal
+}
+
+test "undo and ctrl-r in visual restore the selection" {
+    let e = Editor.from_text(.Some("v.txt"), "abcdef")
+    e.mode = .Visual
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 0, col: 3 }
+    Editor.handle(mut e, "d")
+    assert Buffer.text(e.buffer) == "adef"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "abcdef"
+    assert e.mode == .Visual
+    assert e.anchor == Cursor { row: 0, col: 1 }
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 3 }
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "adef"
+    assert e.mode == .Normal
+}
+
+priv fn start_block_insert(mut e: Editor, r0: u64, c0: u64, r1: u64, c1: u64) {
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: r0, col: c0 }
+    e.buffer.cursors[0] = Cursor { row: r1, col: c1 }
+    Editor.handle(mut e, "I")
+    assert e.mode == .Insert
+}
+
+test "visual-block I session edits every line in sync" {
+    let e = Editor.from_text(.Some("v.txt"), "aa\nbb\ncc")
+    start_block_insert(mut e, 0, 0, 1, 0)
+    assert Buffer.cursor_count(e.buffer) == 2
+    feed(mut e, "XY")
+    Editor.handle(mut e, "\x7f")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "Xaa\nXbb\ncc"
+    assert Buffer.cursor_count(e.buffer) == 1
+
+    let e2 = Editor.from_text(.Some("v.txt"), "aa\nbb")
+    start_block_insert(mut e2, 0, 1, 1, 1)
+    Editor.handle(mut e2, "\r")
+    feed(mut e2, "X")
+    Editor.handle(mut e2, "\x1b")
+    assert Buffer.text(e2.buffer) == "a\nXa\nb\nXb"
+
+    let e3 = Editor.from_text(.Some("v.txt"), "aa\nbb\ncc")
+    start_block_insert(mut e3, 0, 0, 1, 0)
+    feed(mut e3, "X")
+    Editor.handle(mut e3, "\x1b[D")
+    feed(mut e3, "Y")
+    Editor.handle(mut e3, "\x1b")
+    assert Buffer.text(e3.buffer) == "YXaa\nYXbb\ncc"
+}
+
+test "visual-block I session merges cursors that collide" {
+    let e = Editor.from_text(.Some("v.txt"), "aa\nbb\ncc")
+    start_block_insert(mut e, 0, 0, 1, 0)
+    Editor.handle(mut e, "\x1b[B")
+    Editor.handle(mut e, "\x1b[B")
+    assert Buffer.cursor_count(e.buffer) == 1
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "aa\nbb\nXcc"
+}
+
+test "visual-block I short lines and upward selection" {
+    let e = Editor.from_text(.Some("v.txt"), "aaaa\nb\ncccc")
+    start_block_insert(mut e, 0, 3, 2, 3)
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "aaaXa\nbX\ncccXc"
+
+    let e2 = Editor.from_text(.Some("v.txt"), "aa\nbb\ncc")
+    start_block_insert(mut e2, 2, 0, 0, 0)
+    feed(mut e2, "X")
+    Editor.handle(mut e2, "\x1b")
+    assert Buffer.text(e2.buffer) == "Xaa\nXbb\nXcc"
+}
+
+test "undo after visual-block I session restores the block selection" {
+    let e = Editor.from_text(.Some("v.txt"), "aa\nbb\ncc")
+    start_block_insert(mut e, 0, 0, 2, 1)
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "Xaa\nXbb\nXcc"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "aa\nbb\ncc"
+    assert e.mode == .VisualBlock
+    assert e.anchor == Cursor { row: 0, col: 0 }
+    assert e.buffer.cursors[0] == Cursor { row: 2, col: 1 }
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "Xaa\nXbb\nXcc"
+    assert e.mode == .Normal
+}
+
+test "visual G extends to end of last line and dG deletes to end of file" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e, "v")
+    Editor.handle(mut e, "G")
+    assert e.mode == .Visual
+    assert e.buffer.cursors[0].row == 2
+    assert e.buffer.cursors[0].col == 3
+    Editor.handle(mut e, "\x1b")
+
+    let e2 = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e2, "d")
+    Editor.handle(mut e2, "G")
+    assert Buffer.text(e2.buffer) == ""
+}
+
+test "showcmd keeps completed sequences until the next key" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e, "d")
+    assert Editor.cmd_display(e) == "d"
+    Editor.handle(mut e, "G")
+    assert e.pending == ""
+    assert Editor.cmd_display(e) == "dG"
+
+    // a fresh single key replaces the remembered sequence
+    Editor.handle(mut e, "x")
+    assert Editor.cmd_display(e) == "x"
+
+    // entering Insert shows nothing
+    Editor.handle(mut e, "i")
+    assert Editor.cmd_display(e) == ""
+
+    let e2 = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e2, "d")
+    Editor.handle(mut e2, "d")
+    assert Editor.cmd_display(e2) == "dd"
+    Editor.handle(mut e2, "\x1b[B")
+    assert Editor.cmd_display(e2) == "<Down>"
+
+    // visual keys show themselves too
+    let e3 = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e3, "v")
+    Editor.handle(mut e3, "j")
+    assert Editor.cmd_display(e3) == "j"
+}
+
+test "visual block G keeps the block column even at line start" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e, "\x16")
+    assert e.mode == .VisualBlock
+    Editor.handle(mut e, "G")
+    assert e.buffer.cursors[0] == Cursor { row: 2, col: 0 }
+    Editor.handle(mut e, "y")
+    assert e.buffer.register == "abc\ndef\n"
+    assert e.mode == .Normal
+}
+
+test "visual line G yanks whole lines to the end" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e, "V")
+    Editor.handle(mut e, "G")
+    assert e.buffer.cursors[0] == Cursor { row: 2, col: 3 }
+    Editor.handle(mut e, "y")
+    assert e.buffer.register == "abc\ndef\nghi"
+}
+
+test "visual line gg extends selection to the top" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    Editor.handle(mut e, "G")
+    Editor.handle(mut e, "V")
+    assert e.mode == .Visual
+    Editor.handle(mut e, "g")
+    assert e.pending == "g"
+    Editor.handle(mut e, "g")
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert Editor.cmd_display(e) == "gg"
+    Editor.handle(mut e, "y")
+    assert e.buffer.register == "abc\ndef\nghi"
+}
+
+test "multi-line visual delete keeps middle lines in register" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    e.mode = .Visual
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 2, col: 2 }
+    Editor.handle(mut e, "d")
+    assert e.buffer.register == "bc\ndef\ngh"
+    assert Buffer.text(e.buffer) == "ai"
+}
+
+test "esc from visual restores the pre-visual cursor" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    e.buffer.cursors[0] = Cursor { row: 1, col: 2 }
+    Editor.handle(mut e, "v")
+    Editor.handle(mut e, "j")
+    Editor.handle(mut e, "\x1b")
+    assert e.mode == .Normal
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 2 }
+
+    let e2 = Editor.from_text(.None, "abc\ndef\nghi")
+    e2.buffer.cursors[0] = Cursor { row: 1, col: 1 }
+    Editor.handle(mut e2, "V")
+    Editor.handle(mut e2, "k")
+    Editor.handle(mut e2, "\x1b")
+    assert e2.buffer.cursors[0] == Cursor { row: 1, col: 1 }
+
+    let e3 = Editor.from_text(.None, "abc\ndef\nghi")
+    e3.buffer.cursors[0] = Cursor { row: 2, col: 1 }
+    Editor.handle(mut e3, "\x16")
+    Editor.handle(mut e3, "k")
+    Editor.handle(mut e3, "\x1b")
+    assert e3.buffer.cursors[0] == Cursor { row: 2, col: 1 }
+}
+
+test "visual block G and gg keep the block column" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    e.buffer.cursors[0] = Cursor { row: 0, col: 1 }
+    Editor.handle(mut e, "\x16")
+    Editor.handle(mut e, "G")
+    assert e.buffer.cursors[0] == Cursor { row: 2, col: 1 }
+
+    let e2 = Editor.from_text(.None, "abc\ndef\nghi")
+    e2.buffer.cursors[0] = Cursor { row: 2, col: 2 }
+    Editor.handle(mut e2, "\x16")
+    Editor.handle(mut e2, "g")
+    Editor.handle(mut e2, "g")
+    assert e2.buffer.cursors[0] == Cursor { row: 0, col: 2 }
 }

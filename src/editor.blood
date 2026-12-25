@@ -15,6 +15,8 @@ pub struct Snapshot {
     pub register: str
     pub register_linewise: bool
     pub mode: Mode
+    pub anchor: Cursor
+    pub visual_origin: Cursor
 }
 
 pub struct Editor {
@@ -24,9 +26,11 @@ pub struct Editor {
     pub message: str
     pub has_file: bool
     pub pending: str
+    pub last_cmd: str = ""
     pub undo_stack: Vec<Snapshot>
     pub redo_stack: Vec<Snapshot>
     pub anchor: Cursor = Cursor { row: 0, col: 0 }
+    pub visual_origin: Cursor = Cursor { row: 0, col: 0 }
 }
 
 pub fn Editor.start() -> Editor {
@@ -78,6 +82,8 @@ pub fn Editor.snapshot(e: Editor) -> Snapshot {
         register: e.buffer.register.clone()
         register_linewise: e.buffer.register_linewise
         mode: e.mode
+        anchor: e.anchor
+        visual_origin: e.visual_origin
     }
 }
 
@@ -98,6 +104,8 @@ priv fn restore_snapshot(mut e: Editor, s: Snapshot) {
     e.buffer.register = s.register.clone()
     e.buffer.register_linewise = s.register_linewise
     e.mode = s.mode
+    e.anchor = s.anchor
+    e.visual_origin = s.visual_origin
 }
 
 pub fn Editor.undo(mut e: Editor) -> bool {
@@ -108,8 +116,6 @@ pub fn Editor.undo(mut e: Editor) -> bool {
     let s = e.undo_stack.pop() ?? fallback
     restore_snapshot(mut e, s)
     e.pending = ""
-    e.mode = .Normal
-    e.anchor = Buffer.primary_cursor(e.buffer)
     true
 }
 
@@ -121,8 +127,6 @@ pub fn Editor.redo(mut e: Editor) -> bool {
     let s = e.redo_stack.pop() ?? fallback
     restore_snapshot(mut e, s)
     e.pending = ""
-    e.mode = .Normal
-    e.anchor = Buffer.primary_cursor(e.buffer)
     true
 }
 
@@ -198,23 +202,49 @@ priv fn normalize_cursors(mut e: Editor) {
     }
 }
 
+pub fn Editor.cmd_display(e: Editor) -> str {
+    if !e.pending.is_empty() { e.pending.clone() } else { e.last_cmd.clone() }
+}
+
+priv fn key_display(key: str) -> str {
+    match key {
+        "\x1b[A" => "<Up>"
+        "\x1b[B" => "<Down>"
+        "\x1b[C" => "<Right>"
+        "\x1b[D" => "<Left>"
+        "\x12" => "^R"
+        "\x16" => "^V"
+        _ => key.clone()
+    }
+}
+
 pub fn Editor.handle(mut e: Editor, key: str) {
     if e.mode is .Insert {
         handle_insert(mut e, key)
         return
     }
+    let was_pending = !e.pending.is_empty()
     if e.mode is .Visual || e.mode is .VisualBlock {
         handle_visual(mut e, key)
-        return
+    } else {
+        handle_normal(mut e, key)
     }
-    handle_normal(mut e, key)
+    // showcmd: a completed non-pending command stays displayed until the
+    // next key (pending completions set last_cmd inside handle_normal).
+    if !was_pending && e.pending.is_empty() && key != "\x1b" {
+        if e.mode is .Insert { e.last_cmd = "" } else { e.last_cmd = key_display(key) }
+    }
 }
 
 priv fn handle_normal(mut e: Editor, key: str) {
     let pending = e.pending.clone()
+    if pending.is_empty() { e.last_cmd = "" }
     if !pending.is_empty() {
         if pending == "g" {
-            if key == "g" { Buffer.apply_motion(mut e.buffer, .FileStart) }
+            if key == "g" {
+                Buffer.apply_motion(mut e.buffer, .FileStart)
+                e.last_cmd = "gg"
+            }
             e.pending = ""
             return
         }
@@ -223,6 +253,7 @@ priv fn handle_normal(mut e: Editor, key: str) {
         if op != "" {
             if key == base {
                 operator_line(mut e, op)
+                e.last_cmd = "${pending}${key}"
                 e.pending = ""
                 return
             }
@@ -232,12 +263,14 @@ priv fn handle_normal(mut e: Editor, key: str) {
             }
             if pending.len() == 2 && key == "g" {
                 operator_apply(mut e, op, .FileStart)
+                e.last_cmd = "${pending}g"
                 e.pending = ""
                 return
             }
             match motion_for(key) {
                 .Some(m) => {
                     operator_apply(mut e, op, m)
+                    e.last_cmd = "${pending}${key}"
                     e.pending = ""
                     return
                 }
@@ -317,14 +350,15 @@ priv fn handle_normal(mut e: Editor, key: str) {
         }
         "u" => { let _ = Editor.undo(mut e) }
         "\x12" => { let _ = Editor.redo(mut e) }
-        "v" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .Visual }
+        "v" => { e.visual_origin = Buffer.primary_cursor(e.buffer); e.anchor = e.visual_origin; e.mode = .Visual }
         "V" => {
             let c = Buffer.primary_cursor(e.buffer)
+            e.visual_origin = c
             e.anchor = Cursor { row: c.row, col: 0 }
             Buffer.set_cursor(mut e.buffer, c.row, e.buffer.lines[c.row].len())
             e.mode = .Visual
         }
-        "\x16" => { e.anchor = Buffer.primary_cursor(e.buffer); e.mode = .VisualBlock }
+        "\x16" => { e.visual_origin = Buffer.primary_cursor(e.buffer); e.anchor = e.visual_origin; e.mode = .VisualBlock }
         "\x1b" => {
             Buffer.clear_cursors(mut e.buffer)
             e.pending = ""
@@ -359,24 +393,67 @@ priv fn handle_insert(mut e: Editor, key: str) {
     }
 }
 
+priv fn visual_pair(e: Editor, cur: Cursor) -> (Cursor, Cursor) {
+    let lo = if e.anchor.row < cur.row || (e.anchor.row == cur.row && e.anchor.col <= cur.col) { e.anchor } else { cur }
+    let hi = if e.anchor.row < cur.row || (e.anchor.row == cur.row && e.anchor.col <= cur.col) { cur } else { e.anchor }
+    if e.mode is .Visual && lo.col == 0 && hi.col == 0 {
+        return (lo, Cursor { row: hi.row, col: e.buffer.lines[hi.row].len() })
+    }
+    (lo, hi)
+}
+
 priv fn handle_visual(mut e: Editor, key: str) {
+    e.last_cmd = ""
+    if key == "u" {
+        let _ = Editor.undo(mut e)
+        return
+    }
+    if key == "\x12" {
+        let _ = Editor.redo(mut e)
+        return
+    }
+    if e.pending == "g" {
+        if key == "g" {
+            let cols: Vec<u64> = []
+            for c in e.buffer.cursors { cols.push(c.col) }
+            Buffer.apply_motion(mut e.buffer, .FileStart)
+            if e.mode is .VisualBlock {
+                let flen = e.buffer.lines[0].len()
+                for i in 0..e.buffer.cursors.len() {
+                    if e.buffer.cursors[i].row == 0 {
+                        e.buffer.cursors[i].col = if cols[i] > flen { flen } else { cols[i] }
+                    }
+                }
+            }
+            e.last_cmd = "gg"
+        }
+        e.pending = ""
+        return
+    }
+    if key == "g" {
+        e.pending = "g"
+        return
+    }
     if key == "y" {
         let cur = Buffer.primary_cursor(e.buffer)
-        Buffer.yank_range(mut e.buffer, e.anchor, cur)
+        let (lo, hi) = visual_pair(e, cur)
+        Buffer.yank_range(mut e.buffer, lo, hi)
         e.mode = .Normal
         return
     }
     if key == "d" || key == "x" {
         Editor.push_undo(mut e)
         let cur = Buffer.primary_cursor(e.buffer)
-        Buffer.delete_range(mut e.buffer, e.anchor, cur)
+        let (lo, hi) = visual_pair(e, cur)
+        Buffer.delete_range(mut e.buffer, lo, hi)
         e.mode = .Normal
         return
     }
     if key == "c" {
         Editor.push_undo(mut e)
         let cur = Buffer.primary_cursor(e.buffer)
-        Buffer.delete_range(mut e.buffer, e.anchor, cur)
+        let (lo, hi) = visual_pair(e, cur)
+        Buffer.delete_range(mut e.buffer, lo, hi)
         e.mode = .Insert
         return
     }
@@ -400,8 +477,27 @@ priv fn handle_visual(mut e: Editor, key: str) {
         return
     }
     if key == "\x1b" {
+        Buffer.set_cursor(mut e.buffer, e.visual_origin.row, e.visual_origin.col)
+        Buffer.clear_cursors(mut e.buffer)
         e.mode = .Normal
         e.pending = ""
+        return
+    }
+    if key == "G" {
+        let cols: Vec<u64> = []
+        for c in e.buffer.cursors { cols.push(c.col) }
+        Buffer.apply_motion(mut e.buffer, .FileEnd)
+        let last = e.buffer.lines.len() - 1
+        let llen = e.buffer.lines[last].len()
+        for i in 0..e.buffer.cursors.len() {
+            if e.buffer.cursors[i].row == last {
+                if e.mode is .VisualBlock {
+                    e.buffer.cursors[i].col = if cols[i] > llen { llen } else { cols[i] }
+                } else {
+                    e.buffer.cursors[i].col = llen
+                }
+            }
+        }
         return
     }
     if key == "\x16" {
