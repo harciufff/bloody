@@ -779,12 +779,13 @@ test "visual yank copies selection to register" {
     app.editor.anchor = Cursor { row: 0, col: 1 }
     app.editor.buffer.cursors[0] = Cursor { row: 0, col: 3 }
     app.editor.mode = .Visual
-    App.handle_visual_op(mut app, "y")
+    Editor.handle(mut app.editor, "y")
     assert app.editor.buffer.register == "bc"
     assert app.editor.mode == .Normal
+    app.editor.mode = .Visual
     app.editor.anchor = Cursor { row: 0, col: 1 }
     app.editor.buffer.cursors[0] = Cursor { row: 0, col: 3 }
-    App.handle_visual_op(mut app, "d")
+    Editor.handle(mut app.editor, "d")
     assert app.editor.buffer.lines[0] == "adef"
 }
 
