@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 127 unit tests
+blood test                # 147 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -34,11 +34,24 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
 - `G` lands at the start of the last line; operators with `G` (`dG`, …) still
   extend to the end of the file.
 - Buffers: `H` / `L` for previous / next buffer.
-- Internal splits: `Ctrl-W s` / `Ctrl-W v` / `Ctrl-W c` / `Ctrl-W o`, focus
-  `Ctrl-W h j k l`, resize `Ctrl-W +` / `Ctrl-W -`.
-- Fuzzy finder `/` (walk respects `.gitignore` + `pkg/fuzzy`).
+- Internal splits: `Ctrl-W s` (horizontal, stacked) and `Ctrl-W v`
+  (vertical, side by side); `:q` (or `Ctrl-W c`) closes the focused
+  pane — on the last pane it quits, guarded against unsaved changes like
+  `:qa` — `Ctrl-W o` only pane (named buffers in other panes are flushed to
+  the buffer cache, never discarded), focus `Ctrl-W h j k l`, resize
+  `Ctrl-W +` / `Ctrl-W -`. `:bd` refuses to delete a dirty buffer
+  (`:bd!` forces). Panes are independent: each keeps its own buffer, cursor
+  and scroll, and `:e` in a pane opens the file only there.
+- Fuzzy finder `f` in Normal and on the dashboard (walk respects `.gitignore`
+  + `pkg/fuzzy`). `/` in Normal/Visual is in-file search instead: type the
+  pattern, Enter jumps to the next match, `n`/`N` repeat it, and every match
+  stays highlighted in all panes (block cursor is not painted on matches).
+  Matching is smartcase: a lowercase pattern matches any case, a pattern
+  with uppercase letters matches exactly;
+  `Esc` in Normal/Visual turns the highlight off (the pattern is kept, `n`/`N`
+  turn it back on). In Insert `/` is a plain character.
 - Dashboard: wordmark + wine ascii art, menu (Find File / New File / Quit via
-  `j`/`k` + Enter), MRU (max 10), `n` new file, `/` finder, `q` quit (guarded).
+  `j`/`k` + Enter), MRU (max 10), `n` new file, `f` finder, `q` quit (guarded).
   If cached buffers have unsaved changes, a persistent line shows their names:
   `E: unsaved: <names> (reopen with :e <name>, then save with :w)`.
 - `:home` unloads the editor back to the dashboard but keeps buffers open in

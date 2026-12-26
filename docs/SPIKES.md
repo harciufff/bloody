@@ -90,7 +90,8 @@ processo/stdio è ora wired — `Session.start` in `src/lsp_session.blood`
 spawna il server e invia `initialize` (+ `didOpen` pendente), il loop UI in
 `src/main.blood` pompa la sessione a ogni giro (`Session.pump`, contatori
 diagnostici in status line), riavvia la sessione al cambio buffer e la ferma
-all'uscita. Restano non cablati: `Session.change` (`didChange` esiste come
-funzione testata ma il loop non la chiama ancora, quindi niente refresh
+all'uscita. Restano non cablati: l'invio di `didChange` (esiste solo il
+builder `did_change_frame`, testato; il wrapper `Session.change` è stato
+rimosso come codice morto finché il loop non lo chiama — niente refresh
 diagnostici al salvataggio) e goto-definition (nessuna richiesta/risposta
 definition nel loop). Vedi `ISSUES.md`.

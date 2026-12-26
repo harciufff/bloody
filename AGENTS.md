@@ -78,11 +78,19 @@ Must-have:
   (`App.buffers`/`buffer_names`, modifiche incluse) e si riaprono da lì.
   Un buffer senza nome e dirty blocca `:home` con
   `E: unsaved new buffer (use :w name)`: non ha chiave di cache per ritrovarlo.
-- Guardie di uscita: `:q`, `:qa` e `q` in dashboard sono bloccati se esistono
-  modifiche non salvate (buffer caricato **o** in cache) con messaggio
+- Guardie di uscita: `:q` chiude il **pannello focale** (sull'ultimo pannello
+  equivale a uscire), `:qa` esce dall'app; entrambi (e `q` in dashboard) sono
+  bloccati se esistono modifiche non salvate (buffer caricato, slot pannelli
+  **o** cache) con messaggio
   `E: unsaved changes (use :w to save or :q! to discard)` — su disco resta la
-  versione vecchia, la cache è RAM volatile. `:q!` / `:qa!` forzano e scartano.
-  `:wq` esce solo se il salvataggio riesce; `:wq!` forza.
+  versione vecchia, la cache è RAM volatile. Chiudere un pannello con file
+  con nome dirty lo flusha in cache (recuperabile); con buffer senza nome
+  dirty è bloccato come `:home`. `:q!` / `:qa!` forzano e scartano.
+  `:wq` salva e poi chiude il pannello/chiude l'app solo se il salvataggio
+  riesce; `:wq!` forza. Stessa logica per `Ctrl-W c`.
+  `:bd` su buffer dirty è bloccato con
+  `E: unsaved changes (use :w to save or :bd! to discard)` (stile E89 di Vim);
+  `:bd!` forza e rimuove anche la cache e gli slot con lo stesso nome.
 - Dashboard: se ci sono buffer dirty in cache, riga persistente (calcolata a
   ogni disegno da `App.unsaved_names`, non un messaggio transitorio):
   `E: unsaved: <nomi> (reopen with :e <name>, then save with :w)`.
@@ -122,8 +130,16 @@ Must-have:
     `Buffer.add_cursor_below/above` (testate), `Ctrl-N`/`Ctrl-X` non mappati.
 - Yank/paste con clipboard di sistema (vedi §5).
 - Split pane **interni all'editor** (§4): tree di layout, crea/chiudi/focus/resize.
-- Fuzzy finder `/` (anche in Normal e dalla dashboard): `pkg/walk` + `pkg/fuzzy`,
-  rispetta .gitignore. Solo lista + Enter. Da dashboard `/` apre il finder
+- Fuzzy finder `f` (solo Normal e dashboard; in Insert `f` resta testo):
+  `pkg/walk` + `pkg/fuzzy`. `/` in Normal/Visual è ricerca nel file
+  (prompt dedicato, `n`/`N` per ripetere, substring semplice smartcase
+  per v0.1,
+  tutte le occorrenze evidenziate in ogni pannello con `search_hl`, cursore
+  non dipinto sulle celle delle match — barra terminale Insert invariata;
+  `Esc` in Normal/Visual spegne l'evidenza (`hlsearch = false`, pattern
+  conservato per `n`/`N` che la riaccendono al salto);
+  in Insert `/` è un carattere normale.
+  rispetta .gitignore. Solo lista + Enter. Da dashboard `f` apre il finder
   (non è un comando "riapri il non salvato": i file con nome si riaprono da lì
   perché `App.open` pesca la copia in cache).
 - Relative line numbers sempre attive.
@@ -143,7 +159,7 @@ Must-have:
   ovunque compaia (riga messaggi editing e dashboard, helper `message_style`
   in `main.blood`); gli altri messaggi mantengono lo stile precedente.
 - Dashboard di avvio (nessun file aperto): wordmark, ascii art vino
-  (`theme.wine()`), menu Find File / New File / Quit (`j`/`k` + Enter, `n`, `/`, `q`),
+  (`theme.wine()`), menu Find File / New File / Quit (`j`/`k` + Enter, `n`, `f`, `q`),
   MRU recenti max 10 in XDG_STATE_HOME/blood/mru, niente session restore.
 - Tema unico "Blood" — token in `theme.blood`, nessun colore magico fuori da lì:
   - vino principale `wine()` **#802e42** (128,46,66) — lo stesso RGB dell'ascii
@@ -152,8 +168,10 @@ Must-have:
   - `wine_bright()` **#93304a** — selezione Visual/Visual-Block, riga attiva
     in picker/dashboard, tab attiva: deve restare distinguibile dalla riga
     corrente in vino (rapporto texture insufficiente = bug, vedi test tema).
-  - prugna #2a1626 — solo tab inattive e token `bg_alt`; mai per selezione
+  - prugna #2a1626 — solo tab inattive; mai per selezione
     o superfici attive (era 1.17:1 vs fondo: invisibile).
+  - `search_hl` ambra `#ffe6a3` su nero bold — evidenziazione occorrenze
+    ricerca, distinta da selezione e riga corrente.
   - rosso `#ff4258` per errori/badge Normal; rosa per errori diagnostica su
     vino (`diag_error`: contrasto del rosso pieno sul vino è 2.59:1, troppo poco).
 
@@ -170,8 +188,10 @@ ospitante**, cursori multicursore disegnati finti in Insert, qualsiasi complessi
 - `src/main.blood` — entry, parsing args (file opzionali), loop terminale,
   integrazione App (buffer multipli/cache, cmdline, guardie quit, `:home`).
 - `src/main.blood` inoltre: `has_unsaved`/`unsaved_names`/`unsaved_warning`/
-  `quit_blocked` (unica fonte per guardie e avviso dashboard) e `message_style`
-  (unica fonte per il rosso degli `E:`).
+  `quit_blocked` (unica fonte per guardie e avviso dashboard), `message_style`
+  (unica fonte per il rosso degli `E:`), `sync_active_pane`/`load_pane`/
+  `propagate_live`/`retag_active_pane` (stato per-pannello) e
+  `pane_quit`/`only_pane`/`split_pane`/`focus_move` (operazioni pannelli).
 - `src/buffer.blood` — testo come `Vec<str>` righe; cursore `(riga, colonna)`;
   logica pura, testabile con MemFs. Invariante cursori unici centralizzata qui.
 - `src/editor.blood` — state machine dei 4 modi + overlay (cmdline, picker e
@@ -234,8 +254,23 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 ## 4. Split pane: solo interni all'editor
 
 - Unici split supportati in v0.1: quelli interni, via Layout di batatui +
-  albero in `layout.blood` (Ctrl-W s/v/c/o, focus con Ctrl-W hjkl, resize +/-).
-  Leaf = vista su un buffer; cursori/selezioni per-vista, buffer condivisi tra viste.
+  albero in `layout.blood` (creazione split solo via chord classiche
+  `Ctrl-W s/v` — niente alias cmdline `:sh`/`:sv`, rimossi: versione
+  opinionated a sole chord; `:q`/Ctrl-W c chiudono il pannello focale
+  senza mai distruggere buffer con nome (flush in cache + propagazione alle
+  finestre sullo stesso file), Ctrl-W o flusha i buffer con nome degli altri
+  pannelli in cache e blocca solo su unnamed dirty altrui, focus con Ctrl-W
+  hjkl per geometria anche annidati, resize Ctrl-W +/-).
+  Stato per-pannello stile Neovim in
+  `main.blood`: `PaneState` per pane (buffer+cursori+anchor salvati in
+  `App.panes`, scroll in `App.views`), l'editor globale è il pannello in
+  focus — `sync_active_pane`/`load_pane` a ogni cambio focus, `:e`/nuovo file
+  agiscono solo sul pannello focale, i pannelli non focali si disegnano dal
+  loro slot in Normal **senza alcun cursore dipinto** (`BufferView.active`).
+  Leaf = vista con stato proprio: cursori e scroll per-pannello; le finestre
+  sullo stesso buffer (stesso `group` in `PaneState`) condividono il testo in
+  tempo reale via `propagate_live` (chiamata dopo ogni tasto, paste e
+  salvataggio), file diversi restano indipendenti.
 - **Niente split nativi del terminale**: l'editor non crea, non controlla e non
   presume split di Ghostty/tmux/Zellij o di qualsiasi altro terminale ospitante.
   Nessuna shell-out per simulare tasti, nessuna keybind del terminale documentata
@@ -257,7 +292,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (127 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (147 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -298,7 +333,8 @@ Aprire/salvare/chiudere/cambiare file; 4 modi con transizioni tastiera testate;
 operatori su motion; `G` a inizio ultima riga con `dG` a fine file; undo/redo
 fedeli inclusa selezione Visual/Visual-Block; block-insert `I` edita tutte le
 righe con cursori unici e nessun cursore finto disegnato in Insert; split interni;
-finder; yank in clipboard di sistema; numeri relativi; status line vino aggiornata;
+finder; ricerca `/` smartcase con evidenziazione in tutti i pannelli ed Esc che
+la spegne; yank in clipboard di sistema; numeri relativi; status line vino aggiornata;
 dashboard con MRU reali, `:home` che scarica l'editor tenendo i buffer in cache,
 avviso unsaved persistente coi nomi; `:q`/`:qa` bloccati senza salvare con
 messaggio `E:` rosso ovunque (anche `:wq` che fallisce il salvataggio non esce);
