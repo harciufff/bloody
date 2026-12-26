@@ -106,16 +106,6 @@ pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> 
     })
 }
 
-pub fn Session.change(mut s: Session, text: str) -> bool needs { std.sys.Process } {
-    if !s.ready { return false }
-    let n = s.version + 1
-    let frame = try { did_change_frame(s.uri.clone(), n, text)? } catch { _ => return false }
-    let bytes: Vec<u8> = std.bytes.of_str(frame)
-    let ok = try { s.child.write_all(bytes)?; 1u64 } catch { _ => 0u64 }
-    if ok == 1 { s.version = n; return true }
-    false
-}
-
 pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
     if !s.ready { return }
     let got = std.bytes.Bytes.new()

@@ -143,3 +143,45 @@ test "visual block then insert draws no fake cursors on block rows" {
     // selection painted at the original columns, no shift
     assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.selected().bg
 }
+
+test "search highlights every match in the view" {
+    let buf = Buffer.from_text(.Some("t.txt"), "foo bar foo\nbaz foo")
+    let v = BufferView.from_buffer(buf, .Normal)
+    v.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 0, col: 8 }]
+    v.search = "foo"
+    let area = batatui.rect(0, 0, 20, 2)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // cursors sitting on matches are not painted over the highlight
+    assert f.buffer.cells[f.buffer.index(4 + 0, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 0, 0)].style.bg != theme.cursor().bg
+    assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 3, 0)].style.bg != theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 8, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 4, 1)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 0, 1)].style.bg != theme.search_hl().bg
+
+    // smartcase: lowercase pattern also highlights other cases
+    let buf2 = Buffer.from_text(.Some("t.txt"), "FOO bar")
+    let v2 = BufferView.from_buffer(buf2, .Normal)
+    v2.cursors[0] = Cursor { row: 0, col: 4 }
+    v2.search = "foo"
+    let f2 = batatui.Terminal {}.frame(area)
+    let st2 = ViewState.new()
+    f2.render_stateful_widget(v2, area, mut st2)
+    assert f2.buffer.cells[f2.buffer.index(4 + 0, 0)].style.bg == theme.search_hl().bg
+}
+
+test "inactive pane view draws no cursors" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef")
+    let v = BufferView.from_buffer(buf, .Normal)
+    v.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 1 }]
+    v.active = false
+    let area = batatui.rect(0, 0, 20, 2)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(4 + 0, 0)].style.bg != theme.cursor().bg
+    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].style.bg != theme.cursor_secondary().bg
+}

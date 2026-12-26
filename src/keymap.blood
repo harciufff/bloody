@@ -12,6 +12,7 @@ pub enum Command {
     Insert, Append, AppendEnd, InsertStart, LineBelow, LineAbove
     DeleteChar, DeleteLine, YankLine, ChangeLine
     PasteAfter, PasteBefore, Undo, Redo
+    Search, SearchNext, SearchPrev
     Visual, VisualBlock
     SplitH, SplitV, ClosePane, OnlyPane
     Cmdline
@@ -27,7 +28,7 @@ pub struct Binding {
 pub fn bindings() -> Vec<Binding> {
     [
         Binding { keys: "q", cmd: .Quit, label: "quit", area: "dashboard" }
-        Binding { keys: "/", cmd: .Finder, label: "fuzzy finder", area: "dashboard" }
+        Binding { keys: "f", cmd: .Finder, label: "fuzzy finder", area: "dashboard" }
         Binding { keys: "n", cmd: .NewFile, label: "new file", area: "dashboard" }
         Binding { keys: ":", cmd: .Cmdline, label: "commands", area: "dashboard" }
         Binding { keys: "\x1b[B", cmd: .Down, label: "", area: "dashboard" }
@@ -65,6 +66,10 @@ pub fn bindings() -> Vec<Binding> {
         Binding { keys: "P", cmd: .PasteBefore, label: "paste before" }
         Binding { keys: "u", cmd: .Undo, label: "undo" }
         Binding { keys: "\x12", cmd: .Redo, label: "redo" }
+        Binding { keys: "f", cmd: .Finder, label: "fuzzy finder" }
+        Binding { keys: "/", cmd: .Search, label: "search" }
+        Binding { keys: "n", cmd: .SearchNext, label: "next match" }
+        Binding { keys: "N", cmd: .SearchPrev, label: "previous match" }
         Binding { keys: "v", cmd: .Visual, label: "visual" }
         Binding { keys: "V", cmd: .Visual, label: "visual line" }
         Binding { keys: "\x16", cmd: .VisualBlock, label: "visual block" }
@@ -104,7 +109,7 @@ pub fn command_for_area(area: str, key: str) -> Command {
 
 test "keymap resolves declared keys" {
     assert command_for("q") == .Quit
-    assert command_for("/") == .Finder
+    assert command_for("f") == .Finder
     assert command_for("\r") == .Select
     assert command_for("Z") == .Nothing
     assert label_for(.Quit) == "quit"

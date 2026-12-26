@@ -6,8 +6,6 @@ namespace bloody.theme
 
 // --- palette ---
 pub fn bg() -> batatui.Color { .Rgb(10, 10, 10) }          // #0a0a0a
-pub fn bg_alt() -> batatui.Color { .Rgb(42, 22, 38) }      // #2a1626
-pub fn bg_soft() -> batatui.Color { .Rgb(32, 17, 29) }     // #20111d
 pub fn wine() -> batatui.Color { .Rgb(128, 46, 66) }        // #802e42
 pub fn wine_bright() -> batatui.Color { .Rgb(147, 48, 74) } // #93304a
 pub fn red() -> batatui.Color { .Rgb(255, 66, 88) }        // #ff4258
@@ -67,15 +65,15 @@ pub fn cursor() -> batatui.Style {
     batatui.Style { fg: .Rgb(10, 10, 10), bg: .Rgb(255, 66, 88), add: batatui.BOLD }
 }
 
+pub fn search_hl() -> batatui.Style {
+    batatui.Style { fg: .Rgb(10, 10, 10), bg: .Rgb(255, 230, 163), add: batatui.BOLD }
+}
+
 pub fn cursor_secondary() -> batatui.Style {
     batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(220, 31, 58), add: batatui.BOLD }
 }
 
 // --- status bar / tabline ---
-pub fn statusline() -> batatui.Style {
-    batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(128, 46, 66) }
-}
-
 pub fn statusbar_bg() -> batatui.Style {
     batatui.Style { fg: .Rgb(255, 243, 236), bg: .Rgb(128, 46, 66) }
 }
@@ -131,6 +129,8 @@ test "wine surfaces are distinguishable from plum surfaces" {
     assert diag_error().bg == wine()
     assert diag_warn().bg == wine()
     assert diag_ok().bg == wine()
+    assert search_hl().bg != selected().bg
+    assert search_hl().bg != wine()
     assert tab_active().bg == wine_bright()
     assert tab_active().bg != tab_inactive().bg
     assert wine_bg() == wine()

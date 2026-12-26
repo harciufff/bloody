@@ -6,7 +6,7 @@ namespace bloody
 pub enum Mode { Normal, Insert, Visual, VisualBlock }
 
 @derive(Copy, Eq)
-pub enum Overlay { None, Dashboard, Cmdline, Picker, NamePrompt }
+pub enum Overlay { None, Dashboard, Cmdline, Picker, NamePrompt, Search }
 
 pub struct Snapshot {
     pub lines: Vec<str>
@@ -27,6 +27,8 @@ pub struct Editor {
     pub has_file: bool
     pub pending: str
     pub last_cmd: str = ""
+    pub search: str = ""
+    pub hlsearch: bool = true
     pub undo_stack: Vec<Snapshot>
     pub redo_stack: Vec<Snapshot>
     pub anchor: Cursor = Cursor { row: 0, col: 0 }
@@ -202,6 +204,102 @@ priv fn normalize_cursors(mut e: Editor) {
     }
 }
 
+priv fn find_from(line: str, q: str, from: u64) -> Option<u64> {
+    let col = from
+    while col + q.len() <= line.len() {
+        if pattern_matches_at(line, col, q) {
+            return .Some(col)
+        }
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+    }
+    .None
+}
+
+priv fn find_last_before(line: str, q: str, limit: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let col = 0u64
+    while col + q.len() <= line.len() {
+        if col < limit && pattern_matches_at(line, col, q) {
+            best = .Some(col)
+        }
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+    }
+    best
+}
+
+pub fn Editor.search_jump(mut e: Editor, forward: bool) {
+    e.pending = ""
+    if e.search.is_empty() {
+        e.message = "E: no previous search pattern"
+        return
+    }
+    let q = e.search.clone()
+    let cur = Buffer.primary_cursor(e.buffer)
+    let rows = e.buffer.lines.len()
+    let found = false
+    let target = cur
+    if forward {
+        for off in 0..rows {
+            let r = (cur.row + off) % rows
+            let start = if off == 0 { cur.col + 1 } else { 0 }
+            let line = e.buffer.lines[r].clone()
+            match find_from(line, q.clone(), start) {
+                .Some(c) => {
+                    target = Cursor { row: r, col: c }
+                    found = true
+                    break
+                }
+                .None => {}
+            }
+        }
+        if !found {
+            let line = e.buffer.lines[cur.row].clone()
+            match find_from(line, q.clone(), 0) {
+                .Some(c) => {
+                    target = Cursor { row: cur.row, col: c }
+                    found = true
+                }
+                .None => {}
+            }
+        }
+    } else {
+        for off in 0..rows {
+            let r = (cur.row + rows - off) % rows
+            let line = e.buffer.lines[r].clone()
+            let lim = if off == 0 { cur.col } else { line.len() + 1 }
+            match find_last_before(line, q.clone(), lim) {
+                .Some(c) => {
+                    target = Cursor { row: r, col: c }
+                    found = true
+                    break
+                }
+                .None => {}
+            }
+        }
+        if !found {
+            let line = e.buffer.lines[cur.row].clone()
+            match find_last_before(line, q.clone(), cur.col + 1) {
+                .Some(c) => {
+                    target = Cursor { row: cur.row, col: c }
+                    found = true
+                }
+                .None => {}
+            }
+        }
+    }
+    if found {
+        Buffer.set_cursor(mut e.buffer, target.row, target.col)
+        e.hlsearch = true
+        e.message = ""
+    } else {
+        e.message = "E: pattern not found: ${q}"
+    }
+}
+
 pub fn Editor.cmd_display(e: Editor) -> str {
     if !e.pending.is_empty() { e.pending.clone() } else { e.last_cmd.clone() }
 }
@@ -350,6 +448,8 @@ priv fn handle_normal(mut e: Editor, key: str) {
         }
         "u" => { let _ = Editor.undo(mut e) }
         "\x12" => { let _ = Editor.redo(mut e) }
+        "n" => Editor.search_jump(mut e, true)
+        "N" => Editor.search_jump(mut e, false)
         "v" => { e.visual_origin = Buffer.primary_cursor(e.buffer); e.anchor = e.visual_origin; e.mode = .Visual }
         "V" => {
             let c = Buffer.primary_cursor(e.buffer)
@@ -362,6 +462,7 @@ priv fn handle_normal(mut e: Editor, key: str) {
         "\x1b" => {
             Buffer.clear_cursors(mut e.buffer)
             e.pending = ""
+            e.hlsearch = false
             e.mode = .Normal
         }
         _ => {}
@@ -434,6 +535,14 @@ priv fn handle_visual(mut e: Editor, key: str) {
         e.pending = "g"
         return
     }
+    if key == "n" {
+        Editor.search_jump(mut e, true)
+        return
+    }
+    if key == "N" {
+        Editor.search_jump(mut e, false)
+        return
+    }
     if key == "y" {
         let cur = Buffer.primary_cursor(e.buffer)
         let (lo, hi) = visual_pair(e, cur)
@@ -479,6 +588,7 @@ priv fn handle_visual(mut e: Editor, key: str) {
     if key == "\x1b" {
         Buffer.set_cursor(mut e.buffer, e.visual_origin.row, e.visual_origin.col)
         Buffer.clear_cursors(mut e.buffer)
+        e.hlsearch = false
         e.mode = .Normal
         e.pending = ""
         return

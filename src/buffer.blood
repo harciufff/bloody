@@ -94,6 +94,28 @@ pub fn Buffer.clamp_cursor(b: Buffer, c: Cursor) -> Cursor {
     Cursor { row: row, col: col }
 }
 
+priv fn fold_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+// Smartcase substring match at a grapheme boundary: a pattern with no
+// uppercase letter matches case-insensitively (ASCII fold), otherwise
+// matching is exact.
+pub fn pattern_matches_at(line: str, col: u64, q: str) -> bool {
+    if q.is_empty() || col + q.len() > line.len() { return false }
+    if !line.is_char_boundary(col) || !line.is_char_boundary(col + q.len()) { return false }
+    let insensitive = true
+    for i in 0..q.len() {
+        let b = q.byte(i)
+        if b >= 65 && b <= 90 { insensitive = false }
+    }
+    if !insensitive { return line[col..col + q.len()] == q }
+    for i in 0..q.len() {
+        if fold_byte(line.byte(col + i)) != fold_byte(q.byte(i)) { return false }
+    }
+    true
+}
+
 pub fn Buffer.primary_cursor(b: Buffer) -> Cursor {
     Buffer.clamp_cursor(b, b.cursors[0])
 }

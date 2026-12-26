@@ -28,7 +28,7 @@ pub fn Dashboard.up(mut d: Dashboard) {
     d.selected = (d.selected + MENU_LEN - 1) % MENU_LEN
 }
 
-pub fn menu_keys() -> Vec<str> { ["/", "n", "q"] }
+pub fn menu_keys() -> Vec<str> { ["f", "n", "q"] }
 
 pub fn menu_labels() -> Vec<str> { ["Find File", "New File", "Quit"] }
 

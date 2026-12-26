@@ -2,10 +2,16 @@ namespace bloody
 
 // Entry: parsing argomenti, loop del terminale, avvio app, integrazione slice.
 
+pub struct PaneState {
+    pub group: str
+    pub buffer: Buffer
+    pub anchor: Cursor
+    pub visual_origin: Cursor
+}
+
 pub struct App {
     pub editor: Editor
     pub dash: Dashboard
-    pub view: ViewState
     pub quit: bool
     pub cmdline: str = ""
     pub query: str = ""
@@ -14,6 +20,7 @@ pub struct App {
     pub ctrl_w: bool = false
     pub layout: LayoutTree = LayoutTree.single()
     pub views: Map<u64, ViewState> = Map.new<u64, ViewState>()
+    pub panes: Map<u64, PaneState> = Map.new<u64, PaneState>()
     pub clipboard: Clipboard = Clipboard.new()
     pub last_reg: str = ""
     pub buffers: Map<str, Buffer> = Map.new<str, Buffer>()
@@ -23,10 +30,12 @@ pub struct App {
     pub diag_warnings: u64 = 0
     pub body_area: batatui.Rect = batatui.Rect {}
     pub name_input: str = ""
+    pub search_input: str = ""
+    pub next_key: u64 = 1
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
-    App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), view: ViewState.new(), quit: false }
+    App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), quit: false }
 }
 
 // --- multi-buffer ---
@@ -39,8 +48,98 @@ pub fn App.flush_current(mut app: App) {
     app.buffers.insert(name, app.editor.buffer.clone())
 }
 
+pub fn App.sync_active_pane(mut app: App) {
+    let existing = app.panes.get_cloned(app.layout.focus)
+    let group = match existing {
+        .Some(s) => {
+            if app.editor.buffer.path is .Some(_) { app.editor.buffer.name() } else { s.group }
+        }
+        .None => {
+            if app.editor.buffer.path is .Some(_) {
+                app.editor.buffer.name()
+            } else {
+                let g = "unnamed:${app.next_key}"
+                app.next_key += 1
+                g
+            }
+        }
+    }
+    let st = PaneState { group: group, buffer: app.editor.buffer.clone(), anchor: app.editor.anchor, visual_origin: app.editor.visual_origin }
+    app.panes.insert(app.layout.focus, st)
+}
+
+pub fn App.retag_active_pane(mut app: App) {
+    app.panes.remove(app.layout.focus)
+    App.sync_active_pane(mut app)
+}
+
+pub fn App.propagate_live(mut app: App) {
+    let focus = app.layout.focus
+    let slot = app.panes.get_cloned(focus)
+    let group = match slot {
+        .Some(s) => s.group
+        .None => return
+    }
+    if group.is_empty() { return }
+    let src = app.editor.buffer.clone()
+    let nm = src.name()
+    if src.path is .Some(_) {
+        if !app.buffer_names.contains(nm.clone()) { app.buffer_names.push(nm.clone()) }
+        app.buffers.insert(nm, src.clone())
+    }
+    for i in 0..app.layout.nodes.len() {
+        let nd = app.layout.nodes[i]
+        match nd {
+            .Leaf(_) => {
+                if i != focus {
+                    let st = app.panes.get_cloned(i)
+                    match st {
+                        .Some(s) => {
+                            if s.group == group {
+                                s.buffer.lines = src.lines.clone()
+                                s.buffer.dirty = src.dirty
+                                s.buffer.register = src.register.clone()
+                                s.buffer.register_linewise = src.register_linewise
+                                app.panes.insert(i, s)
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .Split { dir: _, first: _, second: _, ratio: _ } => {}
+        }
+    }
+}
+
+pub fn App.load_pane(mut app: App, id: u64) {
+    let st = app.panes.get_cloned(id)
+    match st {
+        .Some(s) => {
+            app.editor.anchor = s.anchor
+            app.editor.visual_origin = s.visual_origin
+            app.editor.buffer = move s.buffer
+        }
+        .None => {}
+    }
+    app.editor.pending = ""
+    app.editor.last_cmd = ""
+    app.editor.mode = .Normal
+}
+
+pub fn App.focus_move(mut app: App, dir: Focus) {
+    let old = app.layout.focus
+    App.sync_active_pane(mut app)
+    let _ = app.layout.focus_dir(app.body_area, dir)
+    if app.layout.focus != old {
+        App.load_pane(mut app, app.layout.focus)
+        app.editor.message = ""
+    }
+}
+
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
     App.flush_current(mut app)
+    App.sync_active_pane(mut app)
     let cached = app.buffers.get_cloned(path)
     let buf = match cached {
         .Some(b) => b
@@ -50,23 +149,24 @@ pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
         }
     }
     app.editor.buffer = move buf
+    App.retag_active_pane(mut app)
     app.editor.has_file = true
     app.editor.overlay = .None
     app.editor.mode = .Normal
     app.editor.pending = ""
     app.dash.mru = record_mru(path)
-    app.view = ViewState.new()
     app.editor.message = ""
 }
 
 pub fn App.new_file(mut app: App) {
     App.flush_current(mut app)
+    App.sync_active_pane(mut app)
     app.editor.buffer = Buffer.empty()
+    App.retag_active_pane(mut app)
     app.editor.has_file = true
     app.editor.overlay = .NamePrompt
     app.editor.mode = .Normal
     app.name_input = ""
-    app.view = ViewState.new()
     app.editor.message = ""
 }
 
@@ -77,15 +177,26 @@ pub fn App.confirm_new_file(mut app: App) {
         app.editor.overlay = .Dashboard
         app.editor.has_file = false
         app.editor.buffer = Buffer.empty()
+        App.sync_active_pane(mut app)
         return
     }
     app.editor.buffer.path = .Some(name)
+    App.retag_active_pane(mut app)
     app.editor.overlay = .None
     app.editor.mode = .Insert
     app.editor.message = ""
 }
 
-pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
+pub fn App.bd_blocked(mut app: App, force: bool) -> bool {
+    if !force && app.editor.buffer.dirty {
+        app.editor.message = "E: unsaved changes (use :w to save or :bd! to discard)"
+        return true
+    }
+    false
+}
+
+pub fn App.close_buffer(mut app: App, force: bool) needs { std.sys.Env, std.sys.Fs } {
+    if App.bd_blocked(mut app, force) { return }
     let name = app.editor.buffer.name()
     app.editor.has_file = false
     app.editor.buffer = Buffer.empty()
@@ -95,6 +206,32 @@ pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
         if n != name { out.push(n.clone()) }
     }
     app.buffer_names = move out
+    if name != "[new]" && !name.is_empty() {
+        for i in 0..app.layout.nodes.len() {
+            let nd = app.layout.nodes[i]
+            match nd {
+                .Leaf(_) => {
+                    if i != app.layout.focus {
+                        let st = app.panes.get_cloned(i)
+                        match st {
+                            .Some(s) => {
+                                if s.buffer.name() == name {
+                                    s.group = "unnamed:${app.next_key}"
+                                    app.next_key += 1
+                                    s.buffer = Buffer.empty()
+                                    s.anchor = Cursor { row: 0, col: 0 }
+                                    s.visual_origin = Cursor { row: 0, col: 0 }
+                                    app.panes.insert(i, s)
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .Split { dir: _, first: _, second: _, ratio: _ } => {}
+            }
+        }
+    }
     if app.buffer_names.len() > 0 {
         let next = app.buffer_names[0].clone()
         App.open(mut app, next)
@@ -102,9 +239,17 @@ pub fn App.close_buffer(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     }
     app.editor.buffer = Buffer.empty()
     app.editor.has_file = false
+    if LayoutTree.leaf_count(app.layout) > 1 {
+        app.editor.overlay = .None
+        app.editor.mode = .Normal
+        app.editor.message = ""
+        App.retag_active_pane(mut app)
+        return
+    }
     app.editor.overlay = .Dashboard
     app.editor.mode = .Normal
     app.editor.message = ""
+    App.retag_active_pane(mut app)
 }
 
 pub fn App.go_home(mut app: App) {
@@ -114,6 +259,7 @@ pub fn App.go_home(mut app: App) {
         return
     }
     App.flush_current(mut app)
+    App.sync_active_pane(mut app)
     app.editor.buffer = Buffer.empty()
     app.editor.has_file = false
     app.editor.overlay = .Dashboard
@@ -153,6 +299,7 @@ pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
         app.editor.message = "written"
         let name = app.editor.buffer.name()
         app.buffers.insert(name, app.editor.buffer.clone())
+        App.propagate_live(mut app)
     } else {
         let has_path = app.editor.buffer.path is .Some(_)
         app.editor.message = if has_path { "E: write failed" } else { "E: no path (use :w file)" }
@@ -184,6 +331,26 @@ pub fn App.unsaved_names(mut app: App) -> Vec<str> {
             .None => {}
         }
     }
+    for i in 0..app.layout.nodes.len() {
+        let nd = app.layout.nodes[i]
+        match nd {
+            .Leaf(_) => {
+                if i != app.layout.focus {
+                    let st = app.panes.get_cloned(i)
+                    match st {
+                        .Some(s) => {
+                            if s.buffer.dirty {
+                                let nm = s.buffer.name()
+                                if !out.contains(nm.clone()) { out.push(nm) }
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .Split { dir: _, first: _, second: _, ratio: _ } => {}
+        }
+    }
     out
 }
 
@@ -210,21 +377,30 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
     app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
-    if cmd == "q" || cmd == "qa" {
+    if cmd == "q" {
+        App.pane_quit(mut app, false)
+        return
+    }
+    if cmd == "qa" {
         if App.quit_blocked(mut app) { return }
         app.quit = true
         return
     }
-    if cmd == "q!" || cmd == "qa!" { app.quit = true; return }
+    if cmd == "q!" {
+        App.pane_quit(mut app, true)
+        return
+    }
+    if cmd == "qa!" { app.quit = true; return }
     if cmd == "w" { App.save_file(mut app); return }
     if cmd == "wq" || cmd == "wq!" {
         App.save_file(mut app)
         if cmd == "wq" && app.editor.buffer.dirty { return }
-        app.quit = true
+        App.pane_quit(mut app, cmd == "wq!")
         return
     }
     if cmd == "home" || cmd == "h" { App.go_home(mut app); return }
-    if cmd == "bd" { App.close_buffer(mut app); return }
+    if cmd == "bd" { App.close_buffer(mut app, false); return }
+    if cmd == "bd!" { App.close_buffer(mut app, true); return }
     if cmd == "bnext" { App.cycle_buffer(mut app, 1); return }
     if cmd == "bprev" { App.cycle_buffer(mut app, -1); return }
     if cmd.starts_with("w ") {
@@ -266,6 +442,7 @@ pub fn App.apply_paste(mut app: App, text: str) {
         let seg = if raw.ends_with("\r") { raw[0..raw.len()-1].clone() } else { raw }
         if !seg.is_empty() { Buffer.insert_text(mut app.editor.buffer, seg) }
     }
+    App.propagate_live(mut app)
 }
 
 pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
@@ -327,6 +504,28 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         if key.len() > 0 && key.byte(0) >= 32 { app.name_input.push(key.clone()) }
         return
     }
+    if app.editor.overlay is .Search {
+        if key == "\x1b" {
+            app.editor.overlay = .None
+            app.search_input = ""
+            return
+        }
+        if key == "\r" || key == "\n" {
+            app.editor.search = app.search_input.clone()
+            app.search_input = ""
+            app.editor.overlay = .None
+            Editor.search_jump(mut app.editor, true)
+            return
+        }
+        if key == "\x7f" {
+            if app.search_input.len() > 0 {
+                app.search_input = drop_last_grapheme(app.search_input.clone())
+            }
+            return
+        }
+        if key.len() > 0 && key.byte(0) >= 32 { app.search_input.push(key.clone()) }
+        return
+    }
     if app.editor.overlay is .Cmdline {
         if key == "\x1b" {
             app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
@@ -370,7 +569,12 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     // Buffer aperto: Normal / Insert / Visual.
     if key == "\x17" { app.ctrl_w = true; return }
-    if key == "/" { App.open_picker(mut app); return }
+    if key == "f" && app.editor.mode is .Normal { App.open_picker(mut app); return }
+    if key == "/" && !(app.editor.mode is .Insert) {
+        app.editor.overlay = .Search
+        app.search_input = ""
+        return
+    }
     if key == ":" && app.editor.mode is .Normal {
         app.editor.overlay = .Cmdline
         app.cmdline = ""
@@ -380,7 +584,132 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     if app.editor.mode is .Normal && key == "H" { app.editor.last_cmd = "H"; App.cycle_buffer(mut app, -1); return }
     if app.editor.mode is .Normal && key == "L" { app.editor.last_cmd = "L"; App.cycle_buffer(mut app, 1); return }
     Editor.handle(mut app.editor, key)
+    App.propagate_live(mut app)
     App.sync_clipboard(mut app)
+}
+
+pub fn App.split_pane(mut app: App, vertical: bool) {
+    App.sync_active_pane(mut app)
+    let old_focus = app.layout.focus
+    let src_slot = app.panes.get_cloned(old_focus)
+    let group = match src_slot {
+        .Some(s) => s.group
+        .None => app.editor.buffer.name()
+    }
+    // vertical split = panes side by side (batatui .Horizontal axis)
+    let dir = if vertical { Dir.Horizontal } else { Dir.Vertical }
+    let id = app.layout.create(dir)
+    app.views.insert(id, ViewState.new())
+    let st = PaneState { group: group, buffer: app.editor.buffer.clone(), anchor: app.editor.anchor, visual_origin: app.editor.visual_origin }
+    app.panes.insert(id, st)
+    app.editor.message = if vertical { "vertical split" } else { "horizontal split" }
+}
+
+pub fn App.pane_quit(mut app: App, force: bool) {
+    if LayoutTree.leaf_count(app.layout) <= 1 {
+        if force { app.quit = true; return }
+        if !App.quit_blocked(mut app) { app.quit = true }
+        return
+    }
+    if !force && app.editor.buffer.dirty && app.editor.buffer.path is .None {
+        app.editor.message = "E: unsaved new buffer (use :w name)"
+        return
+    }
+    if force {
+        let nm = app.editor.buffer.name()
+        if nm != "[new]" && !nm.is_empty() { app.buffers.remove(nm) }
+    } else {
+        App.flush_current(mut app)
+        // windows on the same buffer see the flushed text (Neovim-like):
+        // closing a window never discards a named buffer's edits.
+        let flushed = app.editor.buffer.clone()
+        let nm = flushed.name()
+        if nm != "[new]" && !nm.is_empty() {
+            for i in 0..app.layout.nodes.len() {
+                let nd = app.layout.nodes[i]
+                match nd {
+                    .Leaf(_) => {
+                        if i != app.layout.focus {
+                            let st = app.panes.get_cloned(i)
+                            match st {
+                                .Some(s) => {
+                                    if s.buffer.name() == nm {
+                                        s.buffer.lines = flushed.lines.clone()
+                                        s.buffer.dirty = flushed.dirty
+                                        app.panes.insert(i, s)
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                    }
+                    .Split { dir: _, first: _, second: _, ratio: _ } => {}
+                }
+            }
+        }
+    }
+    App.sync_active_pane(mut app)
+    let closing = app.layout.focus
+    if app.layout.close() {
+        app.panes.remove(closing)
+        app.views.remove(closing)
+        App.load_pane(mut app, app.layout.focus)
+        app.editor.message = "pane closed"
+    }
+}
+
+pub fn App.close_pane(mut app: App) {
+    App.pane_quit(mut app, false)
+}
+
+pub fn App.only_pane(mut app: App) {
+    for i in 0..app.layout.nodes.len() {
+        let nd = app.layout.nodes[i]
+        match nd {
+            .Leaf(_) => {
+                if i != app.layout.focus {
+                    let st = app.panes.get_cloned(i)
+                    match st {
+                        .Some(s) => {
+                            if s.buffer.dirty && s.buffer.path is .None {
+                                app.editor.message = "E: unsaved new buffer in another pane (switch to it and :w)"
+                                return
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .Split { dir: _, first: _, second: _, ratio: _ } => {}
+        }
+    }
+    for i in 0..app.layout.nodes.len() {
+        let nd = app.layout.nodes[i]
+        match nd {
+            .Leaf(_) => {
+                if i != app.layout.focus {
+                    let st = app.panes.get_cloned(i)
+                    match st {
+                        .Some(s) => {
+                            let nm = s.buffer.name()
+                            if nm != "[new]" && !nm.is_empty() {
+                                if !app.buffer_names.contains(nm.clone()) { app.buffer_names.push(nm.clone()) }
+                                app.buffers.insert(nm, s.buffer.clone())
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .Split { dir: _, first: _, second: _, ratio: _ } => {}
+        }
+    }
+    App.sync_active_pane(mut app)
+    app.layout = LayoutTree.single()
+    app.views.clear()
+    app.panes.clear()
+    App.sync_active_pane(mut app)
+    app.editor.message = "only pane"
 }
 
 pub fn App.handle_ctrl_w(mut app: App, key: str) {
@@ -390,32 +719,14 @@ pub fn App.handle_ctrl_w(mut app: App, key: str) {
         app.editor.last_cmd = ""
     }
     match key {
-        "s" => {
-            let id = app.layout.create(.Horizontal)
-            app.views.insert(id, ViewState.new())
-            app.editor.message = "horizontal split"
-        }
-        "v" => {
-            let id = app.layout.create(.Vertical)
-            app.views.insert(id, ViewState.new())
-            app.editor.message = "vertical split"
-        }
-        "c" => {
-            if app.layout.close() {
-                let f = app.layout.focus
-                app.editor.message = "pane closed"
-            } else {
-                app.editor.message = "last pane"
-            }
-        }
-        "o" => {
-            app.layout = LayoutTree.single()
-            app.views.clear()
-        }
-        "h" => { let _ = app.layout.focus_dir(app.body_area, .Left) }
-        "j" => { let _ = app.layout.focus_dir(app.body_area, .Down) }
-        "k" => { let _ = app.layout.focus_dir(app.body_area, .Up) }
-        "l" => { let _ = app.layout.focus_dir(app.body_area, .Right) }
+        "s" => App.split_pane(mut app, false)
+        "v" => App.split_pane(mut app, true)
+        "c" => App.close_pane(mut app)
+        "o" => App.only_pane(mut app)
+        "h" => App.focus_move(mut app, .Left)
+        "j" => App.focus_move(mut app, .Down)
+        "k" => App.focus_move(mut app, .Up)
+        "l" => App.focus_move(mut app, .Right)
         "+" => { let _ = app.layout.resize(5) }
         "-" => { let _ = app.layout.resize(-5) }
         _ => {}
@@ -482,30 +793,50 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let spans_cache: Vec<Vec<batatui.Span>> = if bare { [] } else { highlight_buffer(app.editor.buffer) }
     let panes = if bare { [] } else { app.layout.rects(body) }
     for pane in panes {
-        let sel: Option<Selection> = if app.editor.mode is .Visual {
+        let focused_pane = pane.id == app.layout.focus
+        let pane_buf: Buffer = if focused_pane {
+            app.editor.buffer.clone()
+        } else {
+            let slot = app.panes.get_cloned(pane.id)
+            match slot {
+                .Some(s) => s.buffer
+                .None => app.editor.buffer.clone()
+            }
+        }
+        let sel: Option<Selection> = if focused_pane && app.editor.mode is .Visual {
             .Some(Selection.linear(app.editor.anchor, Buffer.primary_cursor(app.editor.buffer)))
-        } else if app.editor.mode is .VisualBlock {
+        } else if focused_pane && app.editor.mode is .VisualBlock {
             .Some(Selection.block(app.editor.anchor, Buffer.primary_cursor(app.editor.buffer)))
         } else { .None }
+        let p_spans: Vec<Vec<batatui.Span>> = if bare {
+            []
+        } else if focused_pane {
+            spans_cache.clone()
+        } else {
+            highlight_buffer(pane_buf.clone())
+        }
         let highlighted = BufferView {
-            lines: app.editor.buffer.lines.clone()
-            cursors: app.editor.buffer.cursors.clone()
+            lines: pane_buf.lines.clone()
+            cursors: pane_buf.cursors.clone()
             selection: sel
-            mode: app.editor.mode
-            spans: spans_cache.clone()
+            mode: if focused_pane { app.editor.mode } else { .Normal }
+            spans: p_spans
             bare: bare
+            search: if app.editor.hlsearch { app.editor.search.clone() } else { "" }
+            active: focused_pane
         }
         let vs = app.views.get_cloned(pane.id) ?? ViewState.new()
         let state = vs
-        frame.render_stateful_widget(highlighted, pane.area, mut state)
+        let view_area = if panes.len() > 1 { pane.area.inner(1, 1) } else { pane.area }
+        frame.render_stateful_widget(highlighted, view_area, mut state)
         if app.editor.mode is .Insert && !bare && pane.id == app.layout.focus && app.editor.buffer.cursors.len() > 0 {
             let cur = app.editor.buffer.cursors[0]
             let total = app.editor.buffer.lines.len()
             let num_w = if count_digits(total) + 1 > 3 { count_digits(total) + 1 } else { 3 }
-            let text_x = pane.area.x + min_u(num_w + 1, pane.area.w)
+            let text_x = view_area.x + min_u(num_w + 1, view_area.w)
             let disp = cur.row - state.scroll
-            if cur.row >= state.scroll && disp < pane.area.h {
-                frame.cursor = .Some((text_x + cur.col, pane.area.y + disp))
+            if cur.row >= state.scroll && disp < view_area.h && text_x + cur.col < view_area.right() {
+                frame.cursor = .Some((text_x + cur.col, view_area.y + disp))
             }
         }
         app.views.insert(pane.id, state)
@@ -541,8 +872,9 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
 
     if rows[3].h > 0 {
         frame.buffer.paint(rows[3], theme.cmdline())
-        if app.editor.overlay is .Cmdline {
-            let _ = frame.buffer.write(rows[3], "> ${app.cmdline}", theme.cmdline())
+        if app.editor.overlay is .Cmdline || app.editor.overlay is .Search {
+            let prompt = if app.editor.overlay is .Cmdline { "> ${app.cmdline}" } else { "/${app.search_input}" }
+            let _ = frame.buffer.write(rows[3], prompt, theme.cmdline())
         } else if !app.editor.message.is_empty() {
             let st = message_style(app.editor.message.clone(), theme.cmdline())
             let _ = frame.buffer.write(rows[3], app.editor.message.clone(), st)
@@ -795,7 +1127,6 @@ test "draw_app integrates buffer view and statusline" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     app.editor.overlay = .None
@@ -818,7 +1149,6 @@ test "picker window scrolls and keeps rows visible" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     app.editor.overlay = .Picker
@@ -840,7 +1170,6 @@ test "visual yank copies selection to register" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     app.editor.overlay = .None
@@ -862,7 +1191,6 @@ test "go home returns to the dashboard keeping the buffer" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     app.editor.overlay = .None
@@ -899,7 +1227,6 @@ test "quit is blocked while unsaved changes exist" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     app.editor.has_file = true
@@ -926,7 +1253,6 @@ test "dashboard shows persistent unsaved warning with file names" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
-        view: ViewState.new()
         quit: false
     }
     assert App.unsaved_warning(mut app) == ""
@@ -953,5 +1279,257 @@ test "E: messages use the accent style everywhere" {
     assert message_style("E: unsaved changes", theme.muted()).fg == theme.accent().fg
     assert message_style("written", theme.muted()).fg == theme.muted().fg
     assert message_style("written", theme.cmdline()).fg == theme.cmdline().fg
+}
+
+test "split pane helper creates panes by direction" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    assert LayoutTree.leaf_count(app.layout) == 1
+    App.split_pane(mut app, true)
+    assert LayoutTree.leaf_count(app.layout) == 2
+    assert app.editor.message == "vertical split"
+    App.split_pane(mut app, false)
+    assert LayoutTree.leaf_count(app.layout) == 3
+    assert app.editor.message == "horizontal split"
+}
+
+test "panes keep independent buffers and cursors" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "a\nb\nc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+    assert LayoutTree.leaf_count(app.layout) == 2
+
+    // focused (new) pane: move to the last line, switch away and back
+    Editor.handle(mut app.editor, "G")
+    assert app.editor.buffer.cursors[0] == Cursor { row: 2, col: 0 }
+    App.focus_move(mut app, .Left)
+    assert app.layout.focus == 0
+    assert app.editor.buffer.name() == "x.txt"
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    App.focus_move(mut app, .Right)
+    assert app.editor.buffer.cursors[0] == Cursor { row: 2, col: 0 }
+
+    // open another file in this pane only
+    app.editor.buffer = Buffer.from_text(.Some("y.txt"), "yy")
+    app.editor.has_file = true
+    App.focus_move(mut app, .Left)
+    assert app.editor.buffer.name() == "x.txt"
+    App.focus_move(mut app, .Right)
+    assert app.editor.buffer.name() == "y.txt"
+
+    // closing the focused pane loads the sibling and drops this slot
+    App.close_pane(mut app)
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert app.editor.buffer.name() == "x.txt"
+    assert !app.quit
+}
+
+test "ctrl-w chords move focus, resize, only and close panes" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "a\nb\nc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+
+    App.handle_ctrl_w(mut app, "v")
+    assert LayoutTree.leaf_count(app.layout) == 2
+    assert app.layout.focus == 1
+
+    App.handle_ctrl_w(mut app, "h")
+    assert app.layout.focus == 0
+    App.handle_ctrl_w(mut app, "l")
+    assert app.layout.focus == 1
+
+    App.handle_ctrl_w(mut app, "+")
+    let panes = app.layout.rects(app.body_area)
+    assert panes.len() == 2
+    assert panes[0].area.w == 36
+
+    App.handle_ctrl_w(mut app, "o")
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert app.layout.focus == 0
+    assert app.editor.buffer.name() == "x.txt"
+
+    App.handle_ctrl_w(mut app, "s")
+    assert LayoutTree.leaf_count(app.layout) == 2
+    App.handle_ctrl_w(mut app, "c")
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert !app.quit
+}
+
+test "pane quit blocks unsaved unnamed buffers unless forced" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "a\nb\nc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+
+    app.editor.buffer = Buffer.empty()
+    app.editor.buffer.dirty = true
+    App.pane_quit(mut app, false)
+    assert LayoutTree.leaf_count(app.layout) == 2
+    assert app.editor.message == "E: unsaved new buffer (use :w name)"
+
+    App.pane_quit(mut app, true)
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert !app.quit
+}
+
+test "only pane preserves named buffers and blocks on unnamed dirty panes" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "a\nb\nc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+
+    // other pane holds a named dirty buffer: only() flushes it to cache
+    let y = Buffer.from_text(.Some("y.txt"), "yy")
+    y.dirty = true
+    app.editor.buffer = y
+    app.editor.has_file = true
+    App.focus_move(mut app, .Left)
+    assert app.layout.focus == 0
+    let slot1 = app.panes.get_cloned(1) ?? PaneState { group: "", buffer: Buffer.empty(), anchor: Cursor { row: 0, col: 0 }, visual_origin: Cursor { row: 0, col: 0 } }
+    assert slot1.buffer.name() == "y.txt"
+    App.only_pane(mut app)
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert Buffer.text(app.buffers.get_cloned("y.txt") ?? Buffer.empty()) == "yy"
+    let cached_y = app.buffers.get_cloned("y.txt") ?? Buffer.empty()
+    assert cached_y.dirty
+
+    // other pane holds an unnamed dirty buffer: only() is blocked
+    App.split_pane(mut app, true)
+    app.editor.buffer = Buffer.empty()
+    app.editor.buffer.dirty = true
+    App.focus_move(mut app, .Left)
+    App.only_pane(mut app)
+    assert LayoutTree.leaf_count(app.layout) == 2
+    assert app.editor.message == "E: unsaved new buffer in another pane (switch to it and :w)"
+}
+
+test "closing a pane propagates named edits to windows on the same file" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc\ndef")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+
+    app.editor.buffer.lines[0] = "AXC"
+    app.editor.buffer.dirty = true
+    App.pane_quit(mut app, false)
+    assert LayoutTree.leaf_count(app.layout) == 1
+    assert app.editor.buffer.lines[0] == "AXC"
+}
+
+test "bd is blocked while the buffer is dirty unless forced" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc")
+    assert !App.bd_blocked(mut app, false)
+    app.editor.buffer.dirty = true
+    assert App.bd_blocked(mut app, false)
+    assert app.editor.message == "E: unsaved changes (use :w to save or :bd! to discard)"
+    assert !App.bd_blocked(mut app, true)
+}
+
+test "empty split panes render typed text in both" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.empty()
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, false)
+    Editor.handle(mut app.editor, "i")
+    Editor.handle(mut app.editor, "h")
+    Editor.handle(mut app.editor, "i")
+    App.propagate_live(mut app)
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    assert f.buffer.cells[f.buffer.index(6, 13)].symbol == "h"
+    assert f.buffer.cells[f.buffer.index(6, 4)].symbol == "h"
+    assert f.cursor == .Some((8, 13))
+    assert f.buffer.cells[f.buffer.index(6, 4)].style.bg != theme.cursor().bg
+
+    app.editor.search = "hi"
+    let f2 = batatui.Terminal {}.frame(area)
+    draw_app(mut f2, mut app)
+    assert f2.buffer.cells[f2.buffer.index(6, 13)].style.bg == theme.search_hl().bg
+    assert f2.buffer.cells[f2.buffer.index(7, 4)].style.bg == theme.search_hl().bg
+    assert f2.buffer.cells[f2.buffer.index(6, 4)].style.bg == theme.search_hl().bg
+
+    Editor.handle(mut app.editor, "\x1b")
+    Editor.handle(mut app.editor, "\x1b")
+    assert !app.editor.hlsearch
+    let f3 = batatui.Terminal {}.frame(area)
+    draw_app(mut f3, mut app)
+    assert f3.buffer.cells[f3.buffer.index(6, 13)].style.bg != theme.search_hl().bg
+}
+
+test "edits propagate live to panes on the same buffer" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "a\nb\nc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+
+    Editor.handle(mut app.editor, "G")
+    App.focus_move(mut app, .Left)
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+
+    Editor.handle(mut app.editor, "x")
+    App.propagate_live(mut app)
+    App.focus_move(mut app, .Right)
+    assert Buffer.text(app.editor.buffer) == "\nb\nc"
+    assert app.editor.buffer.cursors[0] == Cursor { row: 2, col: 0 }
+
+    // unnamed buffers split-share a synthetic group and propagate too
+    app.editor.buffer = Buffer.empty()
+    App.retag_active_pane(mut app)
+    app.editor.has_file = true
+    App.focus_move(mut app, .Left)
+    App.focus_move(mut app, .Right)
+    App.split_pane(mut app, true)
+    Editor.handle(mut app.editor, "i")
+    Editor.handle(mut app.editor, "h")
+    Editor.handle(mut app.editor, "i")
+    App.propagate_live(mut app)
+    App.focus_move(mut app, .Left)
+    assert Buffer.text(app.editor.buffer) == "hi"
 }
 

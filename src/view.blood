@@ -39,6 +39,8 @@ pub struct BufferView {
     pub mode: Mode
     pub spans: Vec<Vec<batatui.Span>> = []
     pub bare: bool = false
+    pub search: str = ""
+    pub active: bool = true
 }
 
 pub fn BufferView.from_buffer(b: Buffer, mode: Mode) -> BufferView {
@@ -83,6 +85,38 @@ priv fn pad_left(s: str, width: u64) -> str {
 
 priv fn row_before(a: Cursor, b: Cursor) -> bool {
     if a.row != b.row { a.row < b.row } else { a.col <= b.col }
+}
+
+priv fn cursor_in_search(w: BufferView, c: Cursor) -> bool {
+    let q = w.search.clone()
+    if q.is_empty() || c.row >= w.lines.len() { return false }
+    let line = w.lines[c.row].clone()
+    let col = 0u64
+    while col + q.len() <= line.len() {
+        if pattern_matches_at(line, col, q) && c.col >= col && c.col < col + q.len() {
+            return true
+        }
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+    }
+    false
+}
+
+priv fn paint_search(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: batatui.Buffer, y: u64) {
+    let q = w.search.clone()
+    if q.is_empty() || i >= w.lines.len() { return }
+    let line = w.lines[i].clone()
+    let col = 0u64
+    while col + q.len() <= line.len() {
+        if pattern_matches_at(line, col, q) && col < text_w {
+            let wdt = if col + q.len() > text_w { text_w - col } else { q.len() }
+            b.paint(batatui.rect(text_x + col, y, wdt, 1), theme.search_hl())
+        }
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+    }
 }
 
 priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: batatui.Buffer, y: u64) {
@@ -172,12 +206,15 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                     let line = w.lines[i].clone()
                     let _ = b.write(tr, line, row_style)
                 }
+                paint_search(w, i, text_x, text_w, mut b, y)
                 apply_selection(w, i, text_x, text_w, mut b, y)
             }
         }
 
-        // Cursori multipli sopra testo e selezione.
+        // Cursori multipli sopra testo e selezione. Inactive panes draw no
+        // cursors at all: only the focused pane shows its cursor.
         for ci in 0..w.cursors.len() {
+            if !w.active { continue }
             let c = w.cursors[ci]
             if c.row < top || c.row >= top + h { continue }
             let disp = c.row - top
@@ -193,10 +230,10 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                 if selecting {
                     // Visual/Visual-Block: no block cursor over the selection;
                     // secondary cursors restyle their cell, glyph preserved.
-                    if ci > 0 { b.paint(batatui.rect(text_x + col, y, 1, 1), theme.cursor_secondary()) }
+                    if ci > 0 && !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, 1, 1), theme.cursor_secondary()) }
                 } else {
                     let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
-                    b.paint(batatui.rect(text_x + col, y, 1, 1), st)
+                    if !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, 1, 1), st) }
                 }
             }
         }

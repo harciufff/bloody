@@ -338,6 +338,56 @@ test "showcmd keeps completed sequences until the next key" {
     assert Editor.cmd_display(e3) == "j"
 }
 
+test "search jump finds next and previous matches with wrap" {
+    let e = Editor.from_text(.None, "foo bar foo\nbaz foo")
+    e.search = "foo"
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 8 }
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 4 }
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    Editor.search_jump(mut e, false)
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 4 }
+
+    Editor.handle(mut e, "n")
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    Editor.handle(mut e, "N")
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 4 }
+
+    e.search = "zzz"
+    Editor.search_jump(mut e, true)
+    assert e.message == "E: pattern not found: zzz"
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 4 }
+
+    let e2 = Editor.from_text(.None, "abc")
+    Editor.handle(mut e2, "n")
+    assert e2.message == "E: no previous search pattern"
+
+    // smartcase: lowercase pattern matches any case, uppercase is exact
+    let e4 = Editor.from_text(.None, "Foo foo FOO")
+    e4.search = "foo"
+    Editor.search_jump(mut e4, true)
+    assert e4.buffer.cursors[0] == Cursor { row: 0, col: 4 }
+    Editor.search_jump(mut e4, true)
+    assert e4.buffer.cursors[0] == Cursor { row: 0, col: 8 }
+    e4.search = "Foo"
+    Editor.search_jump(mut e4, true)
+    assert e4.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+
+    // Esc turns the highlight off but keeps the pattern for n/N
+    let e3 = Editor.from_text(.None, "foo bar foo")
+    e3.search = "foo"
+    Editor.search_jump(mut e3, true)
+    assert e3.hlsearch
+    Editor.handle(mut e3, "\x1b")
+    assert !e3.hlsearch
+    assert e3.search == "foo"
+    Editor.handle(mut e3, "n")
+    assert e3.hlsearch
+    assert e3.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+}
+
 test "visual block G keeps the block column even at line start" {
     let e = Editor.from_text(.None, "abc\ndef\nghi")
     Editor.handle(mut e, "\x16")
